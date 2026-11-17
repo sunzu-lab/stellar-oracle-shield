@@ -75,11 +75,13 @@ Agreement is based on **numeric distance in score points**. All fresh reports pa
 | ------- | ------- | ------- |
 | `max_staleness` | `3600` | Maximum report age in seconds, inclusive. |
 | `max_deviation` | `5` | Maximum absolute distance from the median in score points, inclusive. |
-| `quorum` | `1` | Minimum number of fresh reports within the deviation limit; an absolute count, not a percentage or automatic majority. |
+| `quorum` | `0` | Minimum number of fresh reports within the deviation limit; an absolute count, not a percentage or automatic majority. |
 
-These defaults apply when constructor options are omitted and when the corresponding stored settings are absent after an upgrade. Administrators can change them with `set_max_staleness`, `set_max_deviation`, and `set_quorum`.
+These defaults apply when constructor options are omitted and when the corresponding stored settings are absent after an upgrade. Administrators can change them with `schedule_diff_action` + `execute_schedule_action`.
 
-A quorum of `0` disables the agreement-count requirement, but at least one fresh report is still required. The default quorum of `1` allows a single fresh operator report to produce a result. Configure a higher quorum to require multiple agreeing operators; a quorum greater than the number of registered operators cannot be reached.
+A quorum of `0` (default) disables the agreement-count requirement, but at least one fresh report is still required.
+A quorum of `1` allows a single fresh operator report to produce a result.
+Configure a higher quorum to require multiple agreeing operators; a quorum greater than the number of registered operators cannot be reached.
 
 For example, with `max_deviation = 5`:
 
@@ -116,11 +118,17 @@ The administrator is configured when the contract is deployed.
 
 The administrator can:
 
-* replace the allowed operator set with `set_operators`, or update it with `add_operator` and `remove_operator`;
-* change the global maximum report age with `set_max_staleness`;
-* configure score agreement with `set_max_deviation` and `set_quorum`;
+* modify the contract parameters
+  * replace the allowed operator set, or update it;
+  * change the global maximum report age;
+  * configure score agreement;
+* modify the governance parameters
+  * change timelock delay
+  * change execution window
 * upgrade the contract WASM.
 * hand over its privileges
+
+see contract `schedule_action` and `schedule_diff_action`.
 
 ### Operators
 
@@ -139,21 +147,20 @@ The main user-facing functions are:
 ```text
 get_status(base, quote) -> Result<Status, Error>
 get_score(base, quote)  -> Result<u32, Error>
-version()                -> (u32, u32, u32)
+version()               -> (u32, u32, u32)
 ```
 
 Administrative functions are:
 
 ```text
-set_operators(operators)
-add_operator(operator)
-remove_operator(operator)
-set_max_staleness(max_staleness)
-set_max_deviation(max_deviation)
-set_quorum(quorum)
-upgrade(new_wasm_hash)
-hand_over_admin(new_admin)
-accept_admin()
+schedule_action(action) -> Result<u32, Error>
+schedule_diff_action(diff_action) -> Result<u32, Error>
+get_scheduled_action() -> Option<TimeLockedAction>
+execute_scheduled_action(id) -> Result<(), Error>
+cancel_scheduled_action(id) -> Result<(), Error>
+get_parameters() -> Parameters
+get_governance_params() -> GovernanceParameters
+get_governance_constraints() -> GovernanceParametersConstraints
 ```
 
 Operator functions are:
@@ -164,6 +171,65 @@ set_scores(operator, scores)   # scores: Vec<(base, quote, score)>
 ```
 
 `base` and `quote` are Stellar Asset Contract (SAC) addresses. The public getters still return only the aggregated numeric score or status; they do not expose individual reports or the agreement count.
+
+### Actions
+
+with Action, one of:
+| Action                  | Purpose                            |
+| ----------------------- | ---------------------------------- |
+| SetParameters           | Replace contract parameters        |
+| SetGovernanceParameters | Replace governance parameters      |
+| Upgrade                 | Upgrade the contract WASM          |
+| AdminTransfer           | Transfer administration privileges |
+
+and DiffAction, one of:
+* differential on Parameters:
+  * SetMaxStaleness
+  * SetMaxDeviation
+  * SetQuorum
+  * AddOperator
+  * RemoveOperator
+  * SetOperators
+* differential on GovernanceParameters:
+  * SetTimeLockDelaySeconds
+  * SetExecutionWindowSeconds
+
+DiffAction are converted to Action at schedule time allowing a consistant validation before submitting the change.
+
+### Action scheduling
+
+Only one action can be scheduled at a time. Action can only be executed within the time locked period [ valid_after, valid_until]. Action can be cancelled anytime.
+Typical worflow:
+```
+# Schedule a configuration change
+./invoke testnet alice \
+  schedule_diff_action --diff-action '{"SetMaxStaleness":900}'
+
+# Inspect the pending action and its execution window and note its id
+./invoke testnet alice get_scheduled_action
+
+# Execute after the timelock
+./invoke testnet alice execute_scheduled_action --id ${id}
+
+# Alternatively, cancel the pending action
+./invoke testnet alice cancel_scheduled_action --id ${id}
+```
+
+### Events
+
+| Governance Events      | value type             |
+| ---------------------- | ---------------------- |
+| ActionScheduled        | TimeLockedAction       |
+| ActionCancelled        | Action                 |
+| ParametersChange       | Parameters             |
+| GovernanceParamsChange | GovernanceParameters   |
+| Upgraded               | BytesN<32> (wasm hash) |
+| AdminTransfered        | Address (new admin)    |
+
+| Scoring Events | topic1 type    | topic2 type     | value type  |
+| -------------- | -------------- | --------------- | ----------- |
+| ScoreChange    | Address (base) | Address (quote) | u32 (score) |
+| StatusChange   | Address (base) | Address (quote) | Status      |
 
 ### Status values
 
@@ -261,30 +327,52 @@ Configure the operator:
 
 ```bash
 ./invoke testnet alice \
-  add_operator \
-  --operator <OPERATOR_ADDRESS>
+  schedule_diff_action --diff-action '{"AddOperator":"<OPERATOR_ADDRESS>"}'
+
+# note the id, wait timelock delay and then
+
+./invoke testnet alice \
+  execute_scheduled_action --id ${id}
 ```
 
 Optionally change the default maximum staleness:
 
 ```bash
 ./invoke testnet alice \
-  set_max_staleness \
-  --max_staleness 900
+  schedule_diff_action --diff_action '{"SetMaxStaleness":900}'
+
+# note the id, wait timelock delay and then
+
+./invoke testnet alice \
+  execute_scheduled_action --id ${id}
 ```
 
 The value is expressed in seconds. For example, `900` excludes reports older than 15 minutes.
 
 For a setup requiring two agreeing operators, register at least two operator addresses and configure consensus:
 
+prepare a parameters.json file:
+```json
+{
+    "max_deviation":5,
+    "max_staleness":3600,
+    "operators":
+    {
+        "G...": "void",
+        "G...": "void"
+    },
+    "quorum":2
+}
+```
+
 ```bash
 ./invoke testnet alice \
-  set_max_deviation \
-  --max_deviation 5
+  schedule_action --action "{\"SetParameters\":$(cat parameters.json)}"
+
+# note the id, wait timelock delay and then
 
 ./invoke testnet alice \
-  set_quorum \
-  --quorum 2
+  execute_scheduled_action --id ${id}
 ```
 
 Each operator must publish its own report for each monitored pair. Reads fail with `QuorumNotReached` until enough fresh reports agree with the median.
@@ -297,7 +385,7 @@ Assuming a Stellar CLI identity named `operator` owns a registered operator addr
 
 ```bash
 ./invoke testnet operator \
-  set_score_from \
+  set_score \
   --operator <OPERATOR_ADDRESS> \
   --base <BASE_SAC_ADDRESS> \
   --quote <QUOTE_SAC_ADDRESS> \
@@ -369,7 +457,7 @@ For on-chain integrations, use the published Rust client crate:
 
 ```toml
 [dependencies]
-stellar-oracle-shield-client = "0.2.0"
+stellar-oracle-shield-client = "0.3.0"
 ```
 
 The client exposes the Shield contract interface and the `Status` and `Error` types.
@@ -441,21 +529,31 @@ The contract currently defines the following errors:
 | 706 | `NoMaxStalenessSet` | Retained in the error enum for compatibility; consensus reads use the default when this setting is absent. |
 | 707 | `UnauthorizedOperator` | The publisher is not registered |
 | 708 | `QuorumNotReached` | Fresh reports exist, but fewer than `quorum` are within `max_deviation` points of the median. |
+| 709 | `TimeLocked` | An operation execution was requested before timelock delay is elapsed |
+| 710 | `Expired` | An operation execution was requested after the pending operation is expired (or without any pending operation at all) |
+| 711 | `ScheduledOperationInProgress` | a scheduled operation is already in progress - cancel it first |
+| 712 | `InvalidParam` | a parameter change is invalid (e.g. out of range) |
+| 713 | `ScheduledOperationMismatch` | The supplied action identifier does not match the currently scheduled action. |
 
 For integrations guarding financial operations, `PairNotCovered`, `StaleInput`, and `QuorumNotReached` should normally be handled conservatively rather than ignored.
 
 ## Upgrading the Contract
 
-The repository includes an `upgrade` helper:
+The repository includes an `schedule_upgrade` helper:
 
 ```bash
 stellar contract build --optimize
-./upgrade testnet alice
+./schedule_upgrade testnet alice
 ```
 
 The upgrade must be authorized by the contract administrator.
 
-The helper uploads the newly built WASM and invokes the existing contract's `upgrade` function with the new WASM hash.
+The helper uploads the newly built WASM and invokes the existing contract's `schedule_action(Upgrade)` function with the new WASM hash.
+
+Note the id and once the timelock is elapsed:
+```bash
+./invoke testnet alice execute_scheduled_action --id ${id}
+```
 
 You can query the deployed contract version with:
 
@@ -493,7 +591,7 @@ contracts/
 
 deploy                             # Deployment helper
 invoke                             # Contract invocation helper
-upgrade                            # WASM upgrade helper
+schedule_upgrade                   # WASM upgrade helper
 docs/                              # Generated SDK/API documentation
 ```
 

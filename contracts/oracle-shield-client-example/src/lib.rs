@@ -16,7 +16,7 @@ enum DataKey {
     Quote,
 }
 
-/// oracle shield main contract
+/// oracle shield client contract
 #[contract]
 pub struct Contract;
 

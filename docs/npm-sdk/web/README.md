@@ -91,12 +91,12 @@ const client = new Client({
   signAuthEntry:   (xdr) => StellarWalletsKit.signAuthEntry(xdr, { address, networkPassphrase }),
 });
 
-const tx = await client.set_score({ base, quote, score });
+const tx = await client.set_score({ operator, base, quote, score });
 await tx.signAndSend();                            // wallet prompts to approve
 ```
 
 > The connected wallet must be a contract's registered **operator**. The
-> administrator configures that address with `set_operators` or `add_operator`; otherwise the
+> administrator configures that address with `schedule_diff_action` with either `AddOperator` or `SetOperator` actions + `execute_scheduled_action`; otherwise the
 > call fails with an authorization error. See
 > [Publishing a Health Score](../../../README.md#publishing-a-health-score).
 
