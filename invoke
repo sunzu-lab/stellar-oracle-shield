@@ -4,10 +4,11 @@
 ##
 ## USAGE
 ##
-##   invoke [NETWORK] SOURCE_ACCOUNT FUNCTION PARAMETERS...
+##   invoke [NETWORK] SOURCE_ACCOUNT[:SIGNER] FUNCTION PARAMETERS...
 ##
 ##   NETWORK         any of testnet, mainnet and futurenet. Default, env STELLAR_NETWORK
 ##   SOURCE_ACCOUNT  any account identifier
+##   SIGNER          optional signer identifier
 ##
 ## EXAMPLE
 ##
@@ -23,19 +24,33 @@ case "$1" in
         ;;
 esac
 
-source_account=${1}
-if [ -z $source_account ]; then
+source_account="${1%%:*}"
+signer=""
+signer_param=()
+
+if [ -z "$source_account" ] || [ "$source_account" = "-h" ] || [ "$source_account" = "--help" ]; then
     cat $0 | grep "^##" | sed -e "s/^##//"
     exit
 fi
+
+if [[ "$1" == *:* ]]; then
+    signer="${1#*:}"
+    if [ -z "$signer" ]; then
+        echo "Error: missing signer identifier" >&2
+        exit 1
+    fi
+    signer_param=(--sign-with-key "$signer")
+fi
+
 source_address=$(stellar keys public-key ${source_account})
 shift
 
-echo "${source_account}[${source_address}] invoke ${contract_name}"
+echo "${source_account}[${source_address}]${signer:+ signed by ${signer}} invoke ${contract_name}"
 
 stellar contract invoke \
         --id ${contract_name} \
         --source-account ${source_account} \
+        "${signer_param[@]}" \
         ${network_param} \
         -- \
         "$@"
