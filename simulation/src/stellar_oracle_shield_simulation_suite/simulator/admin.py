@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from stellar_sdk import Address, Keypair, MuxedAccount, xdr
+from stellar_sdk.contract.exceptions import TransactionFailedError
 from stellar_oracle_shield_client.bindings import (
     Client as OracleShieldClient,
     GovernanceParameters,
@@ -28,6 +29,33 @@ class Admin(ClientAccount):
             self.public_key,
             self.account,
         ).sign_and_submit()
+
+    def execute_set_parameters_multi_sig(self, signers: list[Keypair]):
+        transaction = self.client.execute_set_parameters(
+            self.public_key,
+            self.account,
+        )
+        self.sign_and_submit(transaction, signers)
+
+    def sign_and_submit(self, transaction, signers: list[Keypair]):
+        """Sign a prepared transaction with the configured signers."""
+
+        for signer in signers:
+            transaction.built_transaction.sign(signer)
+
+        try:
+            return transaction.submit()
+
+        except TransactionFailedError:
+            response = transaction.get_transaction_response
+
+            if response is not None:
+                print(response.model_dump_json())
+
+                if response.result_xdr:
+                    result = xdr.TransactionResult.from_xdr(response.result_xdr)
+                    print("Transaction result:", result)
+                    print("Result code:", result.result.code)
 
     def cancel_set_parameters(self):
         self.client.cancel_set_parameters(
@@ -97,6 +125,17 @@ class Admin(ClientAccount):
         Zero disables the quorum constraint but still requires a fresh score."""
         self.schedule_set_quorum(quorum)
         self.execute_set_parameters()
+
+    def set_quorum_multisig(self, quorum: int, signers: list[Keypair]):
+        """set minimum number of fresh scores agreeing with the median score. Defaults to one.
+        use multisig signers"""
+
+        transaction = self.client.schedule_set_quorum(
+            quorum,
+            self.public_key,
+            self.account,
+        )
+        self.sign_and_submit(transaction, signers)
 
     def transfer_admin(self, other_admin: Admin):
         """hand over administration privileges
