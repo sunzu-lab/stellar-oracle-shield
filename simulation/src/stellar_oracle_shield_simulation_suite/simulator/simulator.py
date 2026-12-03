@@ -475,7 +475,6 @@ class Simulator:
     def get_contract_client(self) -> OracleShieldClient:
         """Return client over contract instance"""
         if self.contract_client is None:
-            print("creating client")
             contract_id = self.get_contract_id()
             self.contract_client = OracleShieldClient(
                 contract_id,
