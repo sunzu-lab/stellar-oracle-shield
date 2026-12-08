@@ -6,7 +6,7 @@ members = [
 
 
 [workspace.package]
-version = "0.4.0"
+version = "0.3.0"
 authors = ["Sun Zu Lab <contact@sunzulab.com>"]
 license = "Apache-2.0"
 edition = "2024"
