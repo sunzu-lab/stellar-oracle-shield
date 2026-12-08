@@ -28,4 +28,10 @@ pub enum Error {
     ScheduledOperationInProgress = 711,
     /// invalid parameter
     InvalidParam = 712,
+    /// missing contract status
+    MissingContractStatus = 713,
+    /// contract paused
+    ContractPaused = 714,
+    /// warden is not set
+    MissingWarden = 715,
 }

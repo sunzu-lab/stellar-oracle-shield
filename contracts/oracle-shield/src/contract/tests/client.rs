@@ -5,7 +5,7 @@ fn test_get_score() {
     let env = Env::default();
     env.mock_all_auths();
 
-    let (client, _, operator_address, _) = build_contract_client(&env);
+    let (client, _, operator_address, _) = build_contract_client_with_warden(&env);
 
     let base = usdc_circle_address(&env);
     let quote = xlm_address(&env);
@@ -24,6 +24,13 @@ fn test_get_score() {
         client.try_get_score(&quote, &quote),
         Err(Ok(Error::PairNotCovered))
     );
+
+    client.stop_contract();
+
+    assert_eq!(
+        client.try_get_score(&quote, &quote),
+        Err(Ok(Error::ContractPaused))
+    );
 }
 
 #[test]
@@ -31,7 +38,7 @@ fn test_get_status() {
     let env = Env::default();
     env.mock_all_auths();
 
-    let (client, _, operator_address, _) = build_contract_client(&env);
+    let (client, _, operator_address, _) = build_contract_client_with_warden(&env);
 
     let base = usdc_circle_address(&env);
     let quote = xlm_address(&env);
@@ -63,4 +70,25 @@ fn test_get_status() {
         client.try_get_status(&quote, &quote),
         Err(Ok(Error::PairNotCovered))
     );
+
+    client.stop_contract();
+
+    assert_eq!(
+        client.try_get_status(&quote, &quote),
+        Err(Ok(Error::ContractPaused))
+    );
+}
+
+#[test]
+fn test_get_contract_status() {
+    let env = Env::default();
+    env.mock_all_auths();
+
+    let (client, _, _, _) = build_contract_client_with_warden(&env);
+
+    assert_eq!(client.contract_status(), ContractStatus::Active);
+
+    client.stop_contract();
+
+    assert_eq!(client.contract_status(), ContractStatus::Paused);
 }
