@@ -318,17 +318,17 @@ impl Contract {
         ContractStatusChanged { contract_status }.publish(env);
     }
 
-    fn get_contract_status(env: &Env) -> Result<ContractStatus, Error> {
+    fn get_contract_status(env: &Env) -> ContractStatus {
         env.storage()
             .instance()
             .get(&DataKey::ContractStatus)
-            .ok_or(Error::MissingContractStatus)
+            .unwrap_or(ContractStatus::Active)
     }
 
     fn get_warden(env: &Env) -> Result<Address, Error> {
         Self::get_governance_params(env)
             .warden
-            .ok_or(Error::MissingWarden)
+            .map_or_else(|| Self::get_admin(&env), Ok)
     }
 
     fn get_operators(env: &Env) -> Map<Address, ()> {
@@ -336,7 +336,7 @@ impl Contract {
     }
 
     fn require_contract_active(env: &Env) -> Result<(), Error> {
-        if Self::get_contract_status(env)? == ContractStatus::Paused {
+        if Self::get_contract_status(env) == ContractStatus::Paused {
             Err(Error::ContractPaused)
         } else {
             Ok(())
@@ -1008,9 +1008,7 @@ impl stellar_oracle_shield_client::Contract for Contract {
     /// possible values
     ///     ContractStatus::Active
     ///     ContractStatus::Paused
-    /// fails if
-    /// - contract status is not set
-    fn contract_status(env: Env) -> Result<ContractStatus, Error> {
+    fn contract_status(env: Env) -> ContractStatus {
         Self::get_contract_status(&env)
     }
 

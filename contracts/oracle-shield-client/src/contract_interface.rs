@@ -243,9 +243,7 @@ pub trait Contract {
     /// possible values
     ///     ContractStatus::Active
     ///     ContractStatus::Paused
-    /// fails if
-    /// - contract status is not set
-    fn contract_status(env: Env) -> Result<ContractStatus, Error>;
+    fn contract_status(env: Env) -> ContractStatus;
 
     /// retrieve version of the contract
     ///
