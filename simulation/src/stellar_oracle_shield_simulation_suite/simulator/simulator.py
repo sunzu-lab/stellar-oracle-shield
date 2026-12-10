@@ -120,9 +120,8 @@ class Simulator:
 
                 time.sleep(min(0.5, remaining))
 
-    def create_multisig_account(
+    def add_signer_to_admin(
         self,
-        admin: Keypair,
         signers: list[Keypair],
         threshold: int = 2,
         confirmation_timeout: int = 30,
@@ -138,6 +137,8 @@ class Simulator:
 
         if not 1 <= threshold <= len(signers) + 1:
             raise ValueError("Invalid multisig threshold")
+
+        admin = self.get_admin_account()
 
         public_keys = [admin.public_key] + [signer.public_key for signer in signers]
 
@@ -161,7 +162,7 @@ class Simulator:
             )
 
         builder.append_set_options_op(
-            master_weight=1,
+            master_weight=0,
             low_threshold=threshold,
             med_threshold=threshold,
             high_threshold=threshold,

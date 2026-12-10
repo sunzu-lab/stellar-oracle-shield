@@ -24,38 +24,23 @@ class Admin(ClientAccount):
             self.account,
         ).sign_and_submit()
 
-    def execute_set_parameters(self):
-        self.client.execute_set_parameters(
-            self.public_key,
-            self.account,
-        ).sign_and_submit()
-
-    def execute_set_parameters_multi_sig(self, signers: list[Keypair]):
+    def execute_set_parameters(self, signers: Optional[list[Keypair]] = None):
         transaction = self.client.execute_set_parameters(
             self.public_key,
             self.account,
         )
         self.sign_and_submit(transaction, signers)
 
-    def sign_and_submit(self, transaction, signers: list[Keypair]):
+    def sign_and_submit(self, transaction, signers: Optional[list[Keypair]] = None):
         """Sign a prepared transaction with the configured signers."""
 
-        for signer in signers:
-            transaction.built_transaction.sign(signer)
+        if signers is None:
+            transaction.sign()
+        else:
+            for signer in signers:
+                transaction.built_transaction.sign(signer)
 
-        try:
-            return transaction.submit()
-
-        except TransactionFailedError:
-            response = transaction.get_transaction_response
-
-            if response is not None:
-                print(response.model_dump_json())
-
-                if response.result_xdr:
-                    result = xdr.TransactionResult.from_xdr(response.result_xdr)
-                    print("Transaction result:", result)
-                    print("Result code:", result.result.code)
+        return transaction.submit()
 
     def cancel_set_parameters(self):
         self.client.cancel_set_parameters(
@@ -111,31 +96,23 @@ class Admin(ClientAccount):
         self.schedule_set_max_deviation(max_deviation)
         self.execute_set_parameters()
 
-    def schedule_set_quorum(self, quorum: int):
+    def schedule_set_quorum(self, quorum: int, signers: Optional[list[KeyPair]] = None):
         """shedule minimum number of fresh scores agreeing with the median score. Defaults to one.
-        Zero disables the quorum constraint but still requires a fresh score."""
-        self.client.schedule_set_quorum(
-            quorum,
-            self.public_key,
-            self.account,
-        ).sign_and_submit()
-
-    def set_quorum(self, quorum: int):
-        """set minimum number of fresh scores agreeing with the median score. Defaults to one.
-        Zero disables the quorum constraint but still requires a fresh score."""
-        self.schedule_set_quorum(quorum)
-        self.execute_set_parameters()
-
-    def set_quorum_multisig(self, quorum: int, signers: list[Keypair]):
-        """set minimum number of fresh scores agreeing with the median score. Defaults to one.
-        use multisig signers"""
-
+        Zero disables the quorum constraint but still requires a fresh score.
+        can add more signers to the transaction
+        """
         transaction = self.client.schedule_set_quorum(
             quorum,
             self.public_key,
             self.account,
         )
         self.sign_and_submit(transaction, signers)
+
+    def set_quorum(self, quorum: int):
+        """set minimum number of fresh scores agreeing with the median score. Defaults to one.
+        Zero disables the quorum constraint but still requires a fresh score."""
+        self.schedule_set_quorum(quorum)
+        self.execute_set_parameters()
 
     def transfer_admin(self, other_admin: Admin):
         """hand over administration privileges
