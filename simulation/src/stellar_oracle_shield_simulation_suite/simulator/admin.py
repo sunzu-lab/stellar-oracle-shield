@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from stellar_sdk import Address, Keypair, MuxedAccount, xdr
+from stellar_sdk.contract.exceptions import TransactionFailedError
 from stellar_oracle_shield_client.bindings import (
     Client as OracleShieldClient,
     Action,
@@ -14,49 +15,79 @@ from stellar_oracle_shield_client.bindings import (
 from .client import ClientAccount
 from .operator import Operator
 
+from typing import Optional
+
 import time
 
 
 class Admin(ClientAccount):
     """simulate actions done by Admin role"""
 
-    def schedule_action(self, action: Action) -> int:
-        id = self.client.schedule_action(
+    def schedule_action(
+        self, action: Action, signers: Optional[list[Keypair]] = None
+    ) -> int:
+        transaction = self.client.schedule_action(
             action,
             self.public_key,
             self.account,
-        ).sign_and_submit()
+        )
+
+        id = self.sign_and_submit(transaction, signers)
 
         if isinstance(id, xdr.SCVal):
             raise TypeError("Raw value returned")
 
         return id
 
-    def schedule_diff_action(self, diff_action: DiffAction) -> int:
-        id = self.client.schedule_diff_action(
+    def schedule_diff_action(
+        self, diff_action: DiffAction, signers: Optional[list[Keypair]] = None
+    ) -> int:
+        transaction = self.client.schedule_diff_action(
             diff_action,
             self.public_key,
             self.account,
-        ).sign_and_submit()
+        )
+
+        id = self.sign_and_submit(transaction, signers)
 
         if isinstance(id, xdr.SCVal):
             raise TypeError("Raw value returned")
 
         return id
 
-    def execute_scheduled_action(self, id: int):
-        self.client.execute_scheduled_action(
-            id,
-            self.public_key,
-            self.account,
-        ).sign_and_submit()
+    def sign_and_submit(self, transaction, signers: Optional[list[Keypair]] = None):
+        """Sign a prepared transaction with the configured signers."""
 
-    def cancel_scheduled_action(self, id: int):
-        self.client.cancel_scheduled_action(
+        if signers is None:
+            transaction.sign()
+        else:
+            for signer in signers:
+                transaction.built_transaction.sign(signer)
+
+        return transaction.submit()
+
+        if isinstance(id, xdr.SCVal):
+            raise TypeError("Raw value returned")
+
+        return id
+
+    def execute_scheduled_action(
+        self, id: int, signers: Optional[list[Keypair]] = None
+    ):
+        transaction = self.client.execute_scheduled_action(
             id,
             self.public_key,
             self.account,
-        ).sign_and_submit()
+        )
+        self.sign_and_submit(transaction, signers)
+
+    def cancel_scheduled_action(self, id: int, signers: Optional[list[Keypair]] = None):
+        transaction = self.client.cancel_scheduled_action(
+            id,
+            self.public_key,
+            self.account,
+        )
+        self.sign_and_submit(transaction, signers)
 
     def add_operator(self, ope: Operator | Keypair):
         """add authorized operator"""
@@ -100,11 +131,15 @@ class Admin(ClientAccount):
         id = self.schedule_set_max_deviation(max_deviation)
         self.execute_scheduled_action(id)
 
-    def schedule_set_quorum(self, quorum: int) -> int:
+    def schedule_set_quorum(
+        self, quorum: int, signers: Optional[list[Keypair]] = None
+    ) -> int:
         """shedule minimum number of fresh scores agreeing with the median score. Defaults to one.
-        Zero disables the quorum constraint but still requires a fresh score."""
+        Zero disables the quorum constraint but still requires a fresh score.
+        can add more signers to the transaction
+        """
         diff_action = DiffAction(DiffActionKind.SetQuorum, set_quorum=quorum)
-        return self.schedule_diff_action(diff_action)
+        return self.schedule_diff_action(diff_action, signers)
 
     def set_quorum(self, quorum: int):
         """set minimum number of fresh scores agreeing with the median score. Defaults to one.
