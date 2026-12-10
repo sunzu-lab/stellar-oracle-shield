@@ -10,7 +10,14 @@ import secrets
 import time
 
 import requests
-from stellar_sdk import Address, Keypair, SorobanServer, scval
+from stellar_sdk import (
+    Address,
+    Keypair,
+    SorobanServer,
+    scval,
+    TransactionBuilder,
+    Signer,
+)
 from stellar_sdk.contract import ContractClient
 from stellar_sdk.exceptions import (
     AccountNotFoundException,
@@ -112,6 +119,85 @@ class Simulator:
                     ) from exc
 
                 time.sleep(min(0.5, remaining))
+
+    def add_signer_to_admin(
+        self,
+        signers: list[Keypair],
+        threshold: int = 2,
+        confirmation_timeout: int = 30,
+    ) -> Keypair:
+        """Configure a funded account as a multisig account."""
+
+        from stellar_sdk import Keypair, Signer, TransactionBuilder
+        from stellar_sdk.soroban_rpc import (
+            SendTransactionStatus,
+            GetTransactionStatus,
+        )
+        import time
+
+        if not 1 <= threshold <= len(signers) + 1:
+            raise ValueError("Invalid multisig threshold")
+
+        admin = self.get_admin_account()
+
+        public_keys = [admin.public_key] + [signer.public_key for signer in signers]
+
+        if len(set(public_keys)) != len(public_keys):
+            raise ValueError("Duplicate signer keys")
+
+        account = self.server.load_account(admin.public_key)
+
+        builder = TransactionBuilder(
+            source_account=account,
+            network_passphrase=self.config.node.network_passphrase,
+            base_fee=100,
+        )
+
+        for signer in signers:
+            builder.append_set_options_op(
+                signer=Signer.ed25519_public_key(
+                    signer.public_key,
+                    weight=1,
+                )
+            )
+
+        builder.append_set_options_op(
+            master_weight=0,
+            low_threshold=threshold,
+            med_threshold=threshold,
+            high_threshold=threshold,
+        )
+
+        transaction = builder.set_timeout(60).build()
+        transaction.sign(admin)
+
+        # Submit and verify acceptance.
+        response = self.server.send_transaction(transaction)
+
+        if response.status != SendTransactionStatus.PENDING:
+            raise RuntimeError(
+                f"Multisig configuration rejected: " f"{response.model_dump_json()}"
+            )
+
+        # Wait for ledger confirmation.
+        deadline = time.monotonic() + confirmation_timeout
+
+        while time.monotonic() < deadline:
+            result = self.server.get_transaction(response.hash)
+
+            if result.status == GetTransactionStatus.SUCCESS:
+                return admin
+
+            if result.status == GetTransactionStatus.FAILED:
+                raise RuntimeError(
+                    f"Multisig configuration failed: " f"{result.model_dump_json()}"
+                )
+
+            time.sleep(1)
+
+        raise TimeoutError(f"Multisig configuration not confirmed: {response.hash}")
+
+        return admin
 
     def get_admin_account(self) -> Keypair:
         """Return admin account instance."""
