@@ -46,7 +46,7 @@ def run(simulator: Simulator):
 
     admin.schedule_activation()
 
-    time.sleep(timelock_delay_seconds)
+    time.sleep(timelock_delay_seconds + 1)
     admin.execute_activation()
     contract_status = admin.contract_status()
     assert contract_status.kind == ContractStatusKind.Active
@@ -65,7 +65,7 @@ def run(simulator: Simulator):
             }
         )
     )
-    time.sleep(timelock_delay_seconds)
+    time.sleep(timelock_delay_seconds + 1)
     admin.execute_set_governance_params()
 
     with expect_needs_more_signatures() as error_returned:

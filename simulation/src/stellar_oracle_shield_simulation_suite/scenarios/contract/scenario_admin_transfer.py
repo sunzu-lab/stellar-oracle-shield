@@ -38,7 +38,7 @@ def run(simulator: Simulator):
         contract_error_returned.error == OracleShieldError.TimeLocked
     ), error_returned.error
 
-    time.sleep(timelock_delay_seconds)
+    time.sleep(timelock_delay_seconds + 1)
 
     with expect_contract_error() as contract_error_returned:
         new_admin.accept_admin()
