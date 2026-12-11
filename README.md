@@ -110,7 +110,7 @@ Consumers should normally treat unavailable health information as a **fail-close
 
 ## Contract Roles
 
-The contract uses two operational roles.
+The contract uses the following operational roles.
 
 ### Administrator
 
@@ -125,10 +125,20 @@ The administrator can:
 * modify the governance parameters
   * change timelock delay
   * change execution window
+  * change the warden
 * upgrade the contract WASM.
 * hand over its privileges
+* reactivate a paused contract
 
 see contract `schedule_action` and `schedule_diff_action`.
+
+### Warden
+
+The warden is allowed to pause the contract in emergency. It is therefore advices to NOT set any signer threshold on this address. If left unset, the administrator act as the warden.
+
+The warden can:
+
+* paused the contract
 
 ### Operators
 
@@ -138,7 +148,7 @@ Operators do **not** control protocol decisions. They supply individual health r
 
 ### Protocol users
 
-Reading a score or status does not require administrator or operator privileges. A Stellar smart contract can query the Shield before executing an oracle-dependent operation.
+Reading a score or status does not require any privileges. A Stellar smart contract can query the Shield before executing an oracle-dependent operation.
 
 ## Public Contract Interface
 
@@ -147,7 +157,15 @@ The main user-facing functions are:
 ```text
 get_status(base, quote) -> Result<Status, Error>
 get_score(base, quote)  -> Result<u32, Error>
-version()               -> (u32, u32, u32)
+```
+
+Public functions are:
+```text
+version()                    -> (u32, u32, u32)
+get_scheduled_action()       -> Option<TimeLockedAction>
+get_parameters()             -> Parameters
+get_governance_params()      -> GovernanceParameters
+get_governance_constraints() -> GovernanceParametersConstraints
 ```
 
 Administrative functions are:
@@ -155,12 +173,14 @@ Administrative functions are:
 ```text
 schedule_action(action) -> Result<u32, Error>
 schedule_diff_action(diff_action) -> Result<u32, Error>
-get_scheduled_action() -> Option<TimeLockedAction>
 execute_scheduled_action(id) -> Result<(), Error>
 cancel_scheduled_action(id) -> Result<(), Error>
-get_parameters() -> Parameters
-get_governance_params() -> GovernanceParameters
-get_governance_constraints() -> GovernanceParametersConstraints
+pause() // if warden is not set
+```
+
+Warden fonctions are:
+```text
+pause()
 ```
 
 Operator functions are:
@@ -193,6 +213,8 @@ and DiffAction, one of:
 * differential on GovernanceParameters:
   * SetTimeLockDelaySeconds
   * SetExecutionWindowSeconds
+  * SetWarden
+  * RemoveWarden
 
 DiffAction are converted to Action at schedule time allowing a consistant validation before submitting the change.
 
@@ -225,6 +247,7 @@ Typical worflow:
 | GovernanceParamsChange | GovernanceParameters   |
 | Upgraded               | BytesN<32> (wasm hash) |
 | AdminTransfered        | Address (new admin)    |
+| ContractStatusChanged  | ContractStatus         |
 
 | Scoring Events | topic1 type    | topic2 type     | value type  |
 | -------------- | -------------- | --------------- | ----------- |
@@ -534,8 +557,9 @@ The contract currently defines the following errors:
 | 711 | `ScheduledOperationInProgress` | a scheduled operation is already in progress - cancel it first |
 | 712 | `InvalidParam` | a parameter change is invalid (e.g. out of range) |
 | 713 | `ScheduledOperationMismatch` | The supplied action identifier does not match the currently scheduled action. |
+| 714 | `ContractPaused` | The contract is currently paused. |
 
-For integrations guarding financial operations, `PairNotCovered`, `StaleInput`, and `QuorumNotReached` should normally be handled conservatively rather than ignored.
+For integrations guarding financial operations, `PairNotCovered`, `StaleInput`, `QuorumNotReached` and `ContractPaused` should normally be handled conservatively rather than ignored.
 
 ## Upgrading the Contract
 

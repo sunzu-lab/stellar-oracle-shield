@@ -1,6 +1,6 @@
 use {
     crate::{Error, GovernanceParametersConstraints, constants},
-    soroban_sdk::{Env, contracttype},
+    soroban_sdk::{Address, Env, contracttype},
 };
 
 const DEFAULT_TIMELOCK_DELAY_SECONDS: u64 = 2 * constants::ONE_DAY_SECONDS;
@@ -12,12 +12,14 @@ const LEDGER_PERIOD_MILLISECONDS: u64 = 2000;
 
 /// oracle shield governance parameters
 #[contracttype]
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct GovernanceParameters {
     /// minimum delay in seconds before a scheduled critical change can be executed
     pub timelock_delay_seconds: u64,
     /// time a scheduled operation is valid *after* time lock period
     pub execution_window_seconds: u64,
+    /// warden address
+    pub warden: Option<Address>,
 }
 
 impl Default for GovernanceParameters {
@@ -25,6 +27,7 @@ impl Default for GovernanceParameters {
         Self {
             timelock_delay_seconds: DEFAULT_TIMELOCK_DELAY_SECONDS,
             execution_window_seconds: DEFAULT_EXECUTION_WINDOW_SECONDS,
+            warden: None,
         }
     }
 }

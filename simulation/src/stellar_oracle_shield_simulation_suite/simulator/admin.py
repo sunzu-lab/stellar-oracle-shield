@@ -164,6 +164,24 @@ class Admin(ClientAccount):
         )
         return self.schedule_action(action)
 
+    def contract_status(self):
+        return self.client.contract_status(
+            self.public_key,
+            self.account,
+        ).result()
+
+    def pause(self):
+        self.client.pause(
+            self.public_key,
+            self.account,
+        ).sign_and_submit()
+
+    def schedule_activation(self) -> int:
+        action = Action(
+            ActionKind.Activate,
+        )
+        return self.schedule_action(action)
+
     def schedule_upgrade(
         self,
         new_wasm_hash: bytes,
