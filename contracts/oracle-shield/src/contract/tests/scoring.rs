@@ -5,7 +5,7 @@ fn test_set_score() {
     let env = Env::default();
     env.mock_all_auths();
 
-    let (client, contract_id, operator_address, _) = build_contract_client(&env);
+    let (client, contract_id, operator_address, _) = build_contract_client_with_warden(&env);
     let base = usdc_circle_address(&env);
     let quote = xlm_address(&env);
 
@@ -30,6 +30,13 @@ fn test_set_score() {
 
     let ret = client.try_set_score(&operator_address, &base, &quote, &12345678_u32);
     assert_eq!(ret, Err(Ok(Error::ScoreBounds)));
+
+    client.stop_contract();
+
+    assert_eq!(
+        client.try_set_score(&operator_address, &base, &quote, &12345678_u32),
+        Err(Ok(Error::ContractPaused))
+    );
 }
 
 #[test]
@@ -51,7 +58,7 @@ fn test_set_scores() {
     let env = Env::default();
     env.mock_all_auths();
 
-    let (client, contract_id, operator_address, _) = build_contract_client(&env);
+    let (client, contract_id, operator_address, _) = build_contract_client_with_warden(&env);
     let base = usdc_circle_address(&env);
     let quote1 = xlm_address(&env);
     let quote2 = Address::generate(&env);
@@ -75,6 +82,13 @@ fn test_set_scores() {
 
     assert_eq!(client.get_score(&base, &quote1), 12);
     assert_eq!(client.get_score(&base, &quote2), 80);
+
+    client.stop_contract();
+
+    assert_eq!(
+        client.try_set_scores(&operator_address, &scores),
+        Err(Ok(Error::ContractPaused))
+    );
 }
 
 #[test]
