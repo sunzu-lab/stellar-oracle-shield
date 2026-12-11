@@ -30,4 +30,6 @@ pub enum Error {
     InvalidParam = 712,
     /// action mismatch
     ScheduledOperationMismatch = 713,
+    /// contract paused
+    ContractPaused = 714,
 }

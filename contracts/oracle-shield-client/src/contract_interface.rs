@@ -1,6 +1,7 @@
 use {
     crate::{
         action::{Action, DiffAction, TimeLockedAction},
+        contract_status::ContractStatus,
         error::Error,
         governance_parameters::GovernanceParameters,
         governance_parameters_constraints::GovernanceParametersConstraints,
@@ -42,6 +43,11 @@ pub trait Governance {
     ///
     /// restricted to admin
     fn cancel_scheduled_action(env: Env, id: u32) -> Result<(), Error>;
+
+    /// pause the contract
+    ///
+    /// restricted to warden if set, to admin otherwise
+    fn pause(env: Env) -> Result<(), Error>;
 
     /// scheduled action if any
     fn get_scheduled_action(env: Env) -> Option<TimeLockedAction>;
@@ -130,6 +136,14 @@ pub trait Contract {
     /// - pair is not covered
     /// - input for pair is stale (unreliable score)
     fn get_status(env: Env, base: Address, quote: Address) -> Result<Status, Error>;
+
+    /// get the contract status
+    ///
+    /// return the current contract status
+    /// possible values
+    ///     ContractStatus::Active
+    ///     ContractStatus::Paused
+    fn contract_status(env: Env) -> ContractStatus;
 
     /// retrieve version of the contract
     ///

@@ -25,6 +25,10 @@ pub enum Action {
     ///
     /// restricted to admin
     AdminTransfer(Address),
+    /// contract reactivation
+    ///
+    /// restricted to admin
+    Activate,
 }
 
 /// oracle shield scheduled actions
@@ -74,4 +78,13 @@ pub enum DiffAction {
     ///
     /// restricted to admin
     SetExecutionWindowSeconds(u64),
+    /// governance parameters - set a warden
+    ///
+    /// restricted to admin
+    SetWarden(Address),
+    /// governance parameters - remove warden
+    /// warden role falls to admin
+    ///
+    /// restricted to admin
+    RemoveWarden,
 }

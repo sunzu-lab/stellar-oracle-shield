@@ -9,8 +9,8 @@ use {
         contracttype,
     },
     stellar_oracle_shield_client::{
-        Action, DiffAction, Error, GovernanceParameters, GovernanceParametersConstraints,
-        Parameters, Status, TimeLockedAction,
+        Action, ContractStatus, DiffAction, Error, GovernanceParameters,
+        GovernanceParametersConstraints, Parameters, Status, TimeLockedAction,
     },
 };
 
@@ -39,6 +39,8 @@ enum DataKey {
     GovernanceParametersConstraints,
     /// scheduled action
     ScheduledAction,
+    /// contract status
+    ContractStatus,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -105,6 +107,8 @@ impl Contract {
         let governance_parameters = governance_parameters.unwrap_or_default();
         governance_parameters.is_valid(&env, &governance_parameters_constraints)?;
         Self::set_governance_parameters(&env, governance_parameters);
+
+        Self::set_contract_status(&env, ContractStatus::Active);
         Ok(())
     }
 }
@@ -229,6 +233,7 @@ impl Contract {
             }
             Action::Upgrade(_) => {} // no trivial way to check a wasm with this hash is deployed
             Action::AdminTransfer(_) => {}
+            Action::Activate => {}
         }
 
         let time_locked_action = Self::storage_schedule_action(&env, action)?;
@@ -282,6 +287,16 @@ impl Contract {
                 governance_parameters.execution_window_seconds = execution_window_seconds;
                 Action::SetGovernanceParameters(governance_parameters)
             }
+            DiffAction::SetWarden(warden) => {
+                let mut governance_parameters = Self::get_governance_params(&env);
+                governance_parameters.warden = Some(warden);
+                Action::SetGovernanceParameters(governance_parameters)
+            }
+            DiffAction::RemoveWarden => {
+                let mut governance_parameters = Self::get_governance_params(&env);
+                governance_parameters.warden = None;
+                Action::SetGovernanceParameters(governance_parameters)
+            }
         };
 
         Self::schedule_action(env, action)
@@ -302,6 +317,9 @@ impl Contract {
             Action::AdminTransfer(admin) => {
                 Self::transfer_admin(&env, admin)?;
             }
+            Action::Activate => {
+                Self::set_contract_status(&env, ContractStatus::Active);
+            }
         }
 
         Ok(())
@@ -315,7 +333,7 @@ impl Contract {
         Ok(())
     }
 
-    fn get_scheduled_action(env: Env) -> Option<TimeLockedAction> {
+    fn get_scheduled_action(env: &Env) -> Option<TimeLockedAction> {
         let storage = env.storage().temporary();
         storage.get(&DataKey::ScheduledAction)
     }
@@ -334,8 +352,49 @@ impl Contract {
             .ok_or(Error::MissingAdmin)
     }
 
+    fn set_contract_status(env: &Env, contract_status: ContractStatus) {
+        env.storage()
+            .instance()
+            .set(&DataKey::ContractStatus, &contract_status);
+        ContractStatusChanged { contract_status }.publish(env);
+    }
+
+    fn get_contract_status(env: &Env) -> ContractStatus {
+        env.storage()
+            .instance()
+            .get(&DataKey::ContractStatus)
+            .unwrap_or(ContractStatus::Active)
+    }
+
+    fn get_warden(env: &Env) -> Result<Address, Error> {
+        Self::get_governance_params(env)
+            .warden
+            .map_or_else(|| Self::get_admin(env), Ok)
+    }
+
     fn get_operators(env: &Env) -> Map<Address, ()> {
         Self::get_parameters(env).operators
+    }
+
+    fn require_contract_active(env: &Env) -> Result<(), Error> {
+        if Self::get_contract_status(env) == ContractStatus::Paused {
+            Err(Error::ContractPaused)
+        } else {
+            Ok(())
+        }
+    }
+
+    fn pause(env: Env) -> Result<(), Error> {
+        if let Some(TimeLockedAction {
+            action: Action::Activate,
+            id,
+            ..
+        }) = Self::get_scheduled_action(&env)
+        {
+            let _ = Self::storage_unschedule(&env, id);
+        }
+        Self::set_contract_status(&env, ContractStatus::Paused);
+        Ok(())
     }
 
     fn require_operator_auth(env: &Env, operator: &Address) -> Result<(), Error> {
@@ -367,7 +426,7 @@ impl Contract {
         // post upgrade migration from contract without governance parameters
         // initialize governance parameters to defaults
         let governance_parameters = GovernanceParameters::default();
-        Self::set_governance_parameters(env, governance_parameters);
+        Self::set_governance_parameters(env, governance_parameters.clone());
         governance_parameters
     }
 
@@ -580,7 +639,7 @@ impl stellar_oracle_shield_client::Governance for Contract {
     fn execute_scheduled_action(env: Env, id: u32) -> Result<(), Error> {
         // important - for admin transfer, the execution must be triggered by new administrator
         // to ensure the address is valid
-        let pending_action = Contract::get_scheduled_action(env.clone()).ok_or(Error::Expired)?;
+        let pending_action = Contract::get_scheduled_action(&env).ok_or(Error::Expired)?;
         if let Action::AdminTransfer(scheduled_admin) = pending_action.action {
             scheduled_admin.require_auth();
         } // else no auth required, pending parameter has already been authorized
@@ -598,10 +657,19 @@ impl stellar_oracle_shield_client::Governance for Contract {
         Contract::cancel_scheduled_action(env, id)
     }
 
+    /// pause the contract
+    ///
+    /// restricted to warden if set, to admin otherwise
+    fn pause(env: Env) -> Result<(), Error> {
+        let warden = Contract::get_warden(&env)?;
+        warden.require_auth();
+        Contract::pause(env)
+    }
+
     /// scheduled action if any
     fn get_scheduled_action(env: Env) -> Option<TimeLockedAction> {
         // public - no auth
-        Contract::get_scheduled_action(env)
+        Contract::get_scheduled_action(&env)
     }
 
     /// contract parameter set (active)
@@ -639,6 +707,7 @@ impl stellar_oracle_shield_client::Scoring for Contract {
         quote: Address,
         score: u32,
     ) -> Result<(), Error> {
+        Contract::require_contract_active(&env)?;
         Contract::require_operator_auth(&env, &operator)?;
         Contract::set_score(&env, operator, base, quote, score)
     }
@@ -656,6 +725,7 @@ impl stellar_oracle_shield_client::Scoring for Contract {
         operator: Address,
         scores: Vec<(Address, Address, u32)>,
     ) -> Result<(), Error> {
+        Contract::require_contract_active(&env)?;
         Contract::require_operator_auth(&env, &operator)?;
         Contract::set_scores(env, operator, scores)
     }
@@ -674,6 +744,7 @@ impl stellar_oracle_shield_client::Scoring for Contract {
         quote: Address,
         score: u32,
     ) -> Result<(), Error> {
+        Contract::require_contract_active(&env)?;
         Contract::require_operator_auth(&env, &operator)?;
         Contract::set_score(&env, operator, base, quote, score)
     }
@@ -691,6 +762,7 @@ impl stellar_oracle_shield_client::Contract for Contract {
     /// - no fresh operator reports remain
     /// - median status consensus is below quorum
     fn get_score(env: Env, base: Address, quote: Address) -> Result<u32, Error> {
+        Contract::require_contract_active(&env)?;
         Contract::get_score(env, base, quote)
     }
 
@@ -704,7 +776,18 @@ impl stellar_oracle_shield_client::Contract for Contract {
     /// - no fresh operator reports remain
     /// - median status consensus is below quorum
     fn get_status(env: Env, base: Address, quote: Address) -> Result<Status, Error> {
+        Contract::require_contract_active(&env)?;
         Contract::get_status(env, base, quote)
+    }
+
+    /// get the contract status
+    ///
+    /// return the current contract status
+    /// possible values
+    ///     ContractStatus::Active
+    ///     ContractStatus::Paused
+    fn contract_status(env: Env) -> ContractStatus {
+        Self::get_contract_status(&env)
     }
 
     /// retrieve version of the contract
