@@ -20,7 +20,7 @@ pydantic_settings = "^2.9"
 pyyaml            = "^6.0"
 python            = ">=3.10,<4.0"
 stellar-contract-bindings = "0.6.0b"
-stellar-sdk       = "^16.1"
+stellar-sdk       = "^17.0"
 requests          = "^2.6"
 
 [tool.poetry.group.dev.dependencies]

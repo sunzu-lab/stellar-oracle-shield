@@ -1,8 +1,8 @@
 #!/bin/bash
 
 IMAGE=stellar/quickstart@sha256
-# protocol 29
-TAG=4f8dfd693deba57fddef7f0bc722e4782c2e606c8675e3adc5438cebae249295
+# protocol 30
+TAG=6888f0128c98b2ec44f0fe9dbb79f60426d4563e48d35b5eaa69612cf37f54d3
 LISTEN_ADDRESS=127.0.0.1:8000
 NAME=stellar-local
 NETWORK=stellar-oracle-shield-simulator-net

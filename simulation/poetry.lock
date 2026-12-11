@@ -1526,14 +1526,14 @@ stellar-sdk = ">=16.0.0"
 
 [[package]]
 name = "stellar-sdk"
-version = "16.1.0"
+version = "17.0.2"
 description = "The Python Stellar SDK library provides APIs to build transactions and connect to Horizon and Stellar RPC server."
 optional = false
 python-versions = "<4.0,>=3.10"
 groups = ["main"]
 files = [
-    {file = "stellar_sdk-16.1.0-py3-none-any.whl", hash = "sha256:cabeca39762ba247c0f9b5d5e2be1e849c81f6bf0cb3932a9633955732341d6e"},
-    {file = "stellar_sdk-16.1.0.tar.gz", hash = "sha256:68394217692ec95c91e776701b576c7ee7ad0ce49ceedfa8f14e00d49376d469"},
+    {file = "stellar_sdk-17.0.2-py3-none-any.whl", hash = "sha256:3314d68fdcd58fd4a2668856ca6768bc5c49ada005739593d78f2d902b5705d8"},
+    {file = "stellar_sdk-17.0.2.tar.gz", hash = "sha256:19295aa92c33f0d1bc226fa8f40832d42d591bf09f37be20f0e185c8ce0b7d4e"},
 ]
 
 [package.dependencies]
@@ -1727,4 +1727,4 @@ files = [
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.10,<4.0"
-content-hash = "84edf7fcfc0f8433e3aba56320961ccf12b166451be555fe812dbe2f34e21638"
+content-hash = "c5ceda5aa36f5ced2a1b7a513ebb91b2acb102e00a69d2a6ec42f4c53ddc49d8"
