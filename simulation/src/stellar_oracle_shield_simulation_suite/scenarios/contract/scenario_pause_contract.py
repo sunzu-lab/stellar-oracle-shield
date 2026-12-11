@@ -18,7 +18,6 @@ def run(simulator: Simulator):
     """Check if the contract can be paused and stop set_score/get_score"""
     operator = simulator.get_operator("main_operator")
     user = simulator.get_user()
-    admin = simulator.admin_account
 
     admin = simulator.get_admin()
 
