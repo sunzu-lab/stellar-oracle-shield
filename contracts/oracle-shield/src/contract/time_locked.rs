@@ -1,6 +1,6 @@
 use {
     soroban_sdk::{Address, BytesN, Env, IntoVal, TryFromVal, Val, contracttype},
-    stellar_oracle_shield_client::{GovernanceParameters, Parameters},
+    stellar_oracle_shield_client::{ContractStatus, GovernanceParameters, Parameters},
 };
 
 // could be simpler if #[contracttype] supported generics
@@ -95,6 +95,35 @@ impl IntoTimeLocked for Address {
 
 impl TimeLocked for TimeLockedAddress {
     type ValueType = Address;
+
+    fn valid_after(&self) -> u64 {
+        self.valid_after
+    }
+
+    fn inner(self) -> Self::ValueType {
+        self.value
+    }
+}
+
+#[contracttype]
+pub struct TimeLockedContractStatus {
+    pub value: ContractStatus,
+    pub valid_after: u64,
+}
+
+impl IntoTimeLocked for ContractStatus {
+    type TimeLocked = TimeLockedContractStatus;
+
+    fn into_time_locked(self, valid_after: u64) -> Self::TimeLocked {
+        Self::TimeLocked {
+            value: self,
+            valid_after,
+        }
+    }
+}
+
+impl TimeLocked for TimeLockedContractStatus {
+    type ValueType = ContractStatus;
 
     fn valid_after(&self) -> u64 {
         self.valid_after

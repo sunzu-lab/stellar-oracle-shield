@@ -1,6 +1,6 @@
 use {
     crate::{
-        error::Error, governance_parameters::GovernanceParameters,
+        contract_status::ContractStatus, error::Error, governance_parameters::GovernanceParameters,
         governance_parameters_constraints::GovernanceParametersConstraints, parameters::Parameters,
         status::Status,
     },
@@ -18,11 +18,11 @@ pub trait Governance {
     fn schedule_set_parameters(env: Env, parameters: Parameters) -> Result<(), Error>;
 
     /// execute a scheduled parameter change
-    /// fails if timelock delay is not yet elapsed, no change scheduled or scheduled changed expired
+    /// fails if timelock delay is not yet elapsed, no change scheduled or scheduled change expired
     fn execute_set_parameters(env: Env) -> Result<(), Error>;
 
     /// cancel a scheduled parameter change
-    /// fails if timelock delay is not yet elapsed, no change scheduled or scheduled changed expired
+    /// fails if timelock delay is not yet elapsed, no change scheduled or scheduled change expired
     ///
     /// restricted to admin
     fn cancel_set_parameters(env: Env) -> Result<(), Error>;
@@ -80,11 +80,11 @@ pub trait Governance {
     ) -> Result<(), Error>;
 
     /// execute a scheduled governance parameter change
-    /// fails if timelock delay is not yet elapsed, no change scheduled or scheduled changed expired
+    /// fails if timelock delay is not yet elapsed, no change scheduled or scheduled change expired
     fn execute_set_governance_params(env: Env) -> Result<(), Error>;
 
     /// cancel a scheduled governance parameter change
-    /// fails if timelock delay is not yet elapsed, no change scheduled or scheduled changed expired
+    /// fails if timelock delay is not yet elapsed, no change scheduled or scheduled change expired
     ///
     /// restricted to admin
     fn cancel_set_governance_params(env: Env) -> Result<(), Error>;
@@ -140,6 +140,26 @@ pub trait Governance {
 
     /// scheduled admin transfer if any
     fn get_scheduled_admin(env: Env) -> Option<Address>;
+
+    /// schedule activation of the contract
+    ///
+    /// restricted to admin
+    fn schedule_activation(env: Env) -> Result<(), Error>;
+
+    /// execute a scheduled activation
+    /// fails if timelock delay is not yet elapsed, no change scheduled or scheduled change expired
+    fn execute_activation(env: Env) -> Result<(), Error>;
+
+    /// cancel a scheduled activation
+    /// fails if no activation scheduled
+    ///
+    /// restricted to admin
+    fn cancel_activation(env: Env) -> Result<(), Error>;
+
+    /// stop (pause) the contract
+    ///
+    /// restricted to warden
+    fn stop_contract(env: Env) -> Result<(), Error>;
 }
 
 /// oracle shield scorer contract trait
@@ -217,8 +237,16 @@ pub trait Contract {
     /// - input for pair is stale (unreliable score)
     fn get_status(env: Env, base: Address, quote: Address) -> Result<Status, Error>;
 
+    /// get the contract status
+    ///
+    /// return the current contract status
+    /// possible values
+    ///     ContractStatus::Active
+    ///     ContractStatus::Paused
+    fn contract_status(env: Env) -> ContractStatus;
+
     /// retrieve version of the contract
     ///
-    /// returns2 the version (major, minor, patch)
+    /// returns the version (major, minor, patch)
     fn version() -> (u32, u32, u32);
 }

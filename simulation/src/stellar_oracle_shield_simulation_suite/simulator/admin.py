@@ -143,6 +143,30 @@ class Admin(ClientAccount):
             self.account,
         ).sign_and_submit()
 
+    def contract_status(self):
+        return self.client.contract_status(
+            self.public_key,
+            self.account,
+        ).result()
+
+    def stop_contract(self):
+        self.client.stop_contract(
+            self.public_key,
+            self.account,
+        ).sign_and_submit()
+
+    def schedule_activation(self):
+        self.client.schedule_activation(
+            self.public_key,
+            self.account,
+        ).sign_and_submit()
+
+    def execute_activation(self):
+        self.client.execute_activation(
+            self.public_key,
+            self.account,
+        ).sign_and_submit()
+
     def schedule_upgrade(
         self,
         new_wasm_hash: bytes,

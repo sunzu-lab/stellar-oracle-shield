@@ -10,7 +10,8 @@ use {
         contracttype,
     },
     stellar_oracle_shield_client::{
-        Error, GovernanceParameters, GovernanceParametersConstraints, Parameters, Status,
+        ContractStatus, Error, GovernanceParameters, GovernanceParametersConstraints, Parameters,
+        Status,
     },
     time_locked::*,
 };
@@ -38,6 +39,8 @@ enum DataKey {
     GovernanceParameters,
     /// contract governance parameters constraints (immutable)
     GovernanceParametersConstraints,
+    /// contract status
+    ContractStatus,
 }
 
 /// scheduled operations storage keys
@@ -46,6 +49,8 @@ enum DataKey {
 enum ScheduledKey {
     /// pending administrator
     Admin,
+    /// pending activation
+    Activate,
     /// pending parameters
     Parameters,
     /// pending governance parameters
@@ -118,6 +123,8 @@ impl Contract {
         let governance_parameters = governance_parameters.unwrap_or_default();
         governance_parameters.is_valid(&env, &governance_parameters_constraints)?;
         Self::set_governance_parameters(&env, governance_parameters);
+
+        Self::set_contract_status(&env, ContractStatus::Active);
         Ok(())
     }
 }
@@ -297,8 +304,56 @@ impl Contract {
             .ok_or(Error::MissingAdmin)
     }
 
+    fn schedule_activation(env: &Env) -> Result<(), Error> {
+        Self::schedule(env, &ScheduledKey::Activate, ContractStatus::Active)?;
+        ActivationContractInitiated {}.publish(env);
+        Ok(())
+    }
+
+    fn execute_activation(env: Env) -> Result<(), Error> {
+        let contract_status: ContractStatus =
+            Self::unschedule_if_valid(&env, &ScheduledKey::Activate)?;
+        Self::set_contract_status(&env, contract_status);
+
+        Ok(())
+    }
+
+    fn cancel_activation(env: &Env) -> Result<(), Error> {
+        let _: ContractStatus = Self::unschedule(env, &ScheduledKey::Activate)?;
+        ActivationContractCancelled {}.publish(env);
+        Ok(())
+    }
+
+    fn set_contract_status(env: &Env, contract_status: ContractStatus) {
+        env.storage()
+            .instance()
+            .set(&DataKey::ContractStatus, &contract_status);
+        ContractStatusChanged { contract_status }.publish(env);
+    }
+
+    fn get_contract_status(env: &Env) -> ContractStatus {
+        env.storage()
+            .instance()
+            .get(&DataKey::ContractStatus)
+            .unwrap_or(ContractStatus::Active)
+    }
+
+    fn get_warden(env: &Env) -> Result<Address, Error> {
+        Self::get_governance_params(env)
+            .warden
+            .map_or_else(|| Self::get_admin(&env), Ok)
+    }
+
     fn get_operators(env: &Env) -> Map<Address, ()> {
         Self::get_parameters(env).operators
+    }
+
+    fn require_contract_active(env: &Env) -> Result<(), Error> {
+        if Self::get_contract_status(env) == ContractStatus::Paused {
+            Err(Error::ContractPaused)
+        } else {
+            Ok(())
+        }
     }
 
     fn require_operator_auth(env: &Env, operator: &Address) -> Result<(), Error> {
@@ -330,7 +385,7 @@ impl Contract {
         // post upgrade migration
         // set governance parameters to defaults
         let governance_parameters = GovernanceParameters::default();
-        Self::set_governance_parameters(env, governance_parameters);
+        Self::set_governance_parameters(env, governance_parameters.clone());
         governance_parameters
     }
 
@@ -618,15 +673,49 @@ impl stellar_oracle_shield_client::Governance for Contract {
         Contract::schedule_set_parameters(env, parameters)
     }
 
+    /// schedule activation of the contract
+    ///
+    /// restricted to admin
+    fn schedule_activation(env: Env) -> Result<(), Error> {
+        let admin = Contract::get_admin(&env)?;
+        admin.require_auth();
+        Contract::schedule_activation(&env)
+    }
+
+    /// execute a scheduled activation
+    fn execute_activation(env: Env) -> Result<(), Error> {
+        Contract::execute_activation(env)
+    }
+
+    /// cancel a scheduled activation
+    /// fails if no activation scheduled
+    ///
+    /// restricted to admin
+    fn cancel_activation(env: Env) -> Result<(), Error> {
+        let admin = Contract::get_admin(&env)?;
+        admin.require_auth();
+        Contract::cancel_activation(&env)
+    }
+
+    /// stop the contract
+    ///
+    /// restricted to warden
+    fn stop_contract(env: Env) -> Result<(), Error> {
+        let warden = Contract::get_warden(&env)?;
+        warden.require_auth();
+        Contract::set_contract_status(&env, ContractStatus::Paused);
+        Ok(())
+    }
+
     /// execute a scheduled parameter change
-    /// fails if timelock delay is not yet elapsed, no change scheduled or scheduled changed expired
+    /// fails if timelock delay is not yet elapsed, no change scheduled or scheduled change expired
     fn execute_set_parameters(env: Env) -> Result<(), Error> {
         // note - no auth required, pending parameter has already been authorized
         Contract::execute_set_parameters(env)
     }
 
     /// cancel a scheduled parameter change
-    /// fails if timelock delay is not yet elapsed, no change scheduled or scheduled changed expired
+    /// fails if timelock delay is not yet elapsed, no change scheduled or scheduled change expired
     ///
     /// restricted to admin
     fn cancel_set_parameters(env: Env) -> Result<(), Error> {
@@ -726,14 +815,14 @@ impl stellar_oracle_shield_client::Governance for Contract {
     }
 
     /// execute a scheduled governance parameter change
-    /// fails if timelock delay is not yet elapsed, no change scheduled or scheduled changed expired
+    /// fails if timelock delay is not yet elapsed, no change scheduled or scheduled change expired
     fn execute_set_governance_params(env: Env) -> Result<(), Error> {
         // note - no auth required, pending parameter has already been authorized
         Contract::execute_set_governance_params(env)
     }
 
     /// cancel a scheduled governance parameter change
-    /// fails if timelock delay is not yet elapsed, no change scheduled or scheduled changed expired
+    /// fails if timelock delay is not yet elapsed, no change scheduled or scheduled change expired
     ///
     /// restricted to admin
     fn cancel_set_governance_params(env: Env) -> Result<(), Error> {
@@ -853,6 +942,7 @@ impl stellar_oracle_shield_client::Scoring for Contract {
         quote: Address,
         score: u32,
     ) -> Result<(), Error> {
+        Contract::require_contract_active(&env)?;
         Contract::require_operator_auth(&env, &operator)?;
         Contract::set_score(&env, operator, base, quote, score)
     }
@@ -870,6 +960,7 @@ impl stellar_oracle_shield_client::Scoring for Contract {
         operator: Address,
         scores: Vec<(Address, Address, u32)>,
     ) -> Result<(), Error> {
+        Contract::require_contract_active(&env)?;
         Contract::require_operator_auth(&env, &operator)?;
         Contract::set_scores(env, operator, scores)
     }
@@ -888,6 +979,7 @@ impl stellar_oracle_shield_client::Scoring for Contract {
         quote: Address,
         score: u32,
     ) -> Result<(), Error> {
+        Contract::require_contract_active(&env)?;
         Contract::require_operator_auth(&env, &operator)?;
         Contract::set_score(&env, operator, base, quote, score)
     }
@@ -905,6 +997,7 @@ impl stellar_oracle_shield_client::Contract for Contract {
     /// - no fresh operator reports remain
     /// - median status consensus is below quorum
     fn get_score(env: Env, base: Address, quote: Address) -> Result<u32, Error> {
+        Contract::require_contract_active(&env)?;
         Contract::get_score(env, base, quote)
     }
 
@@ -918,7 +1011,18 @@ impl stellar_oracle_shield_client::Contract for Contract {
     /// - no fresh operator reports remain
     /// - median status consensus is below quorum
     fn get_status(env: Env, base: Address, quote: Address) -> Result<Status, Error> {
+        Contract::require_contract_active(&env)?;
         Contract::get_status(env, base, quote)
+    }
+
+    /// get the contract status
+    ///
+    /// return the current contract status
+    /// possible values
+    ///     ContractStatus::Active
+    ///     ContractStatus::Paused
+    fn contract_status(env: Env) -> ContractStatus {
+        Self::get_contract_status(&env)
     }
 
     /// retrieve version of the contract

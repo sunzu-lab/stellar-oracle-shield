@@ -1,7 +1,7 @@
 use {
     super::time_locked::*,
     soroban_sdk::{Address, BytesN, contractevent},
-    stellar_oracle_shield_client::{GovernanceParameters, Parameters, Status},
+    stellar_oracle_shield_client::{ContractStatus, GovernanceParameters, Parameters, Status},
 };
 
 #[contractevent(data_format = "single-value")]
@@ -81,3 +81,14 @@ pub struct AdminTransferCancelled {
 pub struct AdminTransfered {
     pub admin: Address,
 }
+
+#[contractevent(data_format = "single-value")]
+pub struct ContractStatusChanged {
+    pub contract_status: ContractStatus,
+}
+
+#[contractevent(data_format = "single-value")]
+pub struct ActivationContractCancelled {}
+
+#[contractevent(data_format = "single-value")]
+pub struct ActivationContractInitiated {}
