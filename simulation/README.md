@@ -47,14 +47,6 @@ poetry run generate-bindings
 
 `start-local-scorer` starts the Sun Zu Lab scoring engine. It is required only for scorer scenarios.
 
-Check RPC readiness; repeat until `result.status` is `healthy`:
-
-```bash
-curl --fail --silent --show-error http://localhost:8000/rpc \
-  -H 'Content-Type: application/json' \
-  --data '{"jsonrpc":"2.0","id":1,"method":"getHealth"}'
-```
-
 Run the simulation:
 
 ```bash

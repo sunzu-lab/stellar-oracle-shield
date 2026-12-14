@@ -28,9 +28,9 @@ jobs:
           persist-credentials: false
 
       - name: Install stellar-cli
-        uses: stellar/stellar-cli@5a7c5fe76530bf4248477ac812fc757146b98cc4 # v27.0.0
+        uses: stellar/stellar-cli@f2a7b74175c34585f3b30a1abf42a2d41cbcc390 # v30.0.1
         with:
-          version: "27.0.0"
+          version: "30.0.1"
 
       - name: Resolve version
         id: resolve-version

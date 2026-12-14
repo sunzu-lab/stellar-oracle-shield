@@ -13,7 +13,7 @@ edition = "2024"
 repository = "https://github.com/sunzu-lab/stellar-oracle-shield"
 
 [workspace.dependencies]
-soroban-sdk = "28"
+soroban-sdk = "30"
 stellar-oracle-shield-client = { path = "contracts/oracle-shield-client", version = "0.3.0" }
 stellar-oracle-shield        = { path = "contracts/oracle-shield",        version = "0.3.0" }
 

@@ -2,7 +2,11 @@ import black
 from stellar_contract_bindings.python import generate_binding
 from stellar_contract_bindings.utils import get_specs_by_wasm_file
 
+from stellar_sdk import xdr
+
 from pathlib import Path
+from copy import deepcopy
+from types import SimpleNamespace
 
 import yaml
 
@@ -37,6 +41,22 @@ def generate_bindings():
         config = Config.model_validate(data.get("simulator") or {})
 
     specs = get_specs_by_wasm_file(str(config.contract.wasm_path))
+
+    # workaround stellar_contract_bindings 0.6.0 not supporting protocol 30 and its breaking changes on event:
+    # add a backward compatibility layer
+    # to be removed once stellar_contract_bindings natively supports protocol 30
+    specs = deepcopy(list(specs))
+
+    for spec in specs:
+        if spec.kind != xdr.SCSpecEntryKind.SC_SPEC_ENTRY_EVENT_V0:
+            continue
+
+        event = spec.event_v0
+
+        if isinstance(event.name, bytes):
+            event.name = SimpleNamespace(sc_symbol=event.name)
+    # ----
+
     generated = generate_binding(specs, client_type="both")
     formatted = black.format_str(generated, mode=black.Mode())
 
