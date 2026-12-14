@@ -46,7 +46,7 @@ def run(simulator: Simulator):
         contract_error_returned.error == OracleShieldError.TimeLocked
     ), contract_error_returned.error
 
-    time.sleep(timelock_delay_seconds)
+    time.sleep(timelock_delay_seconds + 1)
 
     # user is authorized to execute scheduled upgrade
     user_as_admin.execute_upgrade()
