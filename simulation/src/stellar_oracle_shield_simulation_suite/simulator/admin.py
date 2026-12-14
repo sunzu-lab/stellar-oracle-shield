@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from stellar_sdk import Address, Keypair, MuxedAccount, xdr
+from stellar_sdk.contract.exceptions import TransactionFailedError
 from stellar_oracle_shield_client.bindings import (
     Client as OracleShieldClient,
     GovernanceParameters,
@@ -23,11 +24,23 @@ class Admin(ClientAccount):
             self.account,
         ).sign_and_submit()
 
-    def execute_set_parameters(self):
-        self.client.execute_set_parameters(
+    def execute_set_parameters(self, signers: Optional[list[Keypair]] = None):
+        transaction = self.client.execute_set_parameters(
             self.public_key,
             self.account,
-        ).sign_and_submit()
+        )
+        self.sign_and_submit(transaction, signers)
+
+    def sign_and_submit(self, transaction, signers: Optional[list[Keypair]] = None):
+        """Sign a prepared transaction with the configured signers."""
+
+        if signers is None:
+            transaction.sign()
+        else:
+            for signer in signers:
+                transaction.built_transaction.sign(signer)
+
+        return transaction.submit()
 
     def cancel_set_parameters(self):
         self.client.cancel_set_parameters(
@@ -83,14 +96,17 @@ class Admin(ClientAccount):
         self.schedule_set_max_deviation(max_deviation)
         self.execute_set_parameters()
 
-    def schedule_set_quorum(self, quorum: int):
+    def schedule_set_quorum(self, quorum: int, signers: Optional[list[KeyPair]] = None):
         """shedule minimum number of fresh scores agreeing with the median score. Defaults to one.
-        Zero disables the quorum constraint but still requires a fresh score."""
-        self.client.schedule_set_quorum(
+        Zero disables the quorum constraint but still requires a fresh score.
+        can add more signers to the transaction
+        """
+        transaction = self.client.schedule_set_quorum(
             quorum,
             self.public_key,
             self.account,
-        ).sign_and_submit()
+        )
+        self.sign_and_submit(transaction, signers)
 
     def set_quorum(self, quorum: int):
         """set minimum number of fresh scores agreeing with the median score. Defaults to one.
