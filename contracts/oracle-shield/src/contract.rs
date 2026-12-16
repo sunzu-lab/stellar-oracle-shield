@@ -126,12 +126,12 @@ impl Contract {
         env.storage()
             .instance()
             .get(&DataKey::ParametersV2)
-            .unwrap_or_else(|| Self::upgrade_parameters(env))
+            .unwrap_or_else(|| Self::initialize_parameters(env))
     }
 
-    fn upgrade_parameters(env: &Env) -> Parameters {
-        // post upgrade migration
-        // set parameters v2 from parameters and operators
+    fn initialize_parameters(env: &Env) -> Parameters {
+        // post upgrade migration from a contract without parameters v2
+        // initialize parameters v2 from parameters (v1) and operators
         let storage = env.storage().instance();
 
         let v1: parameters_v1::Parameters = storage.get(&DataKey::Parameters).unwrap_or_default();
@@ -310,12 +310,12 @@ impl Contract {
         env.storage()
             .instance()
             .get(&DataKey::GovernanceParameters)
-            .unwrap_or_else(|| Self::upgrade_governance_parameters(env))
+            .unwrap_or_else(|| Self::initialize_governance_parameters(env))
     }
 
-    fn upgrade_governance_parameters(env: &Env) -> GovernanceParameters {
-        // post upgrade migration
-        // set governance parameters to defaults
+    fn initialize_governance_parameters(env: &Env) -> GovernanceParameters {
+        // post upgrade migration from contract without governance parameters
+        // initialize governance parameters to defaults
         let governance_parameters = GovernanceParameters::default();
         Self::set_governance_parameters(env, governance_parameters);
         governance_parameters
@@ -334,12 +334,12 @@ impl Contract {
         env.storage()
             .instance()
             .get(&DataKey::GovernanceParametersConstraints)
-            .unwrap_or_else(|| Self::upgrade_governance_parameters_constraints(env))
+            .unwrap_or_else(|| Self::initialize_governance_parameters_constraints(env))
     }
 
-    fn upgrade_governance_parameters_constraints(env: &Env) -> GovernanceParametersConstraints {
-        // post upgrade migration
-        // set governance parameters constraints to defaults
+    fn initialize_governance_parameters_constraints(env: &Env) -> GovernanceParametersConstraints {
+        // post upgrade migration from contract without governance parameters
+        // initialize governance parameters constraints to defaults
         let governance_parameters_constraints = GovernanceParametersConstraints::default();
         Self::set_governance_parameters_constraints(env, governance_parameters_constraints.clone());
         governance_parameters_constraints
@@ -606,14 +606,14 @@ impl stellar_oracle_shield_client::Governance for Contract {
     }
 
     /// execute a scheduled parameter change
-    /// fails if timelock delay is not yet elapsed, no change scheduled or scheduled changed expired
+    /// fails if timelock delay is not yet elapsed, no change scheduled or scheduled change expired
     fn execute_set_parameters(env: Env) -> Result<(), Error> {
         // note - no auth required, pending parameter has already been authorized
         Contract::execute_set_parameters(env)
     }
 
     /// cancel a scheduled parameter change
-    /// fails if timelock delay is not yet elapsed, no change scheduled or scheduled changed expired
+    /// fails if timelock delay is not yet elapsed, no change scheduled or scheduled change expired
     ///
     /// restricted to admin
     fn cancel_set_parameters(env: Env) -> Result<(), Error> {
@@ -713,14 +713,14 @@ impl stellar_oracle_shield_client::Governance for Contract {
     }
 
     /// execute a scheduled governance parameter change
-    /// fails if timelock delay is not yet elapsed, no change scheduled or scheduled changed expired
+    /// fails if timelock delay is not yet elapsed, no change scheduled or scheduled change expired
     fn execute_set_governance_params(env: Env) -> Result<(), Error> {
         // note - no auth required, pending parameter has already been authorized
         Contract::execute_set_governance_params(env)
     }
 
     /// cancel a scheduled governance parameter change
-    /// fails if timelock delay is not yet elapsed, no change scheduled or scheduled changed expired
+    /// fails if timelock delay is not yet elapsed, no change scheduled or scheduled change expired
     ///
     /// restricted to admin
     fn cancel_set_governance_params(env: Env) -> Result<(), Error> {

@@ -60,7 +60,7 @@ fn test_default_governance_parameters() -> GovernanceParameters {
     }
 }
 
-fn test_default_governamce_parameters_constraints() -> GovernanceParametersConstraints {
+fn test_default_governance_parameters_constraints() -> GovernanceParametersConstraints {
     let min_timelock_delay_seconds = 3_u64;
     let max_timelock_delay_seconds = 12_u64;
 
@@ -74,7 +74,7 @@ fn build_contract_client(env: &Env) -> (ContractClient<'_>, Address, Address, Ad
     let admin_address = Address::generate(&env);
     let parameters = Some(test_default_parameters(env));
     let governance_parameters = Some(test_default_governance_parameters());
-    let governance_parameters_constraints = Some(test_default_governamce_parameters_constraints());
+    let governance_parameters_constraints = Some(test_default_governance_parameters_constraints());
     build_contract_client_with_parameters(
         env,
         admin_address,
@@ -236,7 +236,7 @@ fn test_constructor() {
     let admin_address = Address::generate(&env);
     let parameters = Some(test_default_parameters(&env));
     let governance_parameters = Some(test_default_governance_parameters());
-    let governance_parameters_constraints = Some(test_default_governamce_parameters_constraints());
+    let governance_parameters_constraints = Some(test_default_governance_parameters_constraints());
     let constructor_args = (
         admin_address.clone(),
         parameters,
@@ -265,7 +265,7 @@ fn test_constructor_invalid_governance() {
     let admin_address = Address::generate(&env);
     let mut parameters = test_default_parameters(&env);
     let governance_parameters = Some(test_default_governance_parameters());
-    let governance_parameters_constraints = Some(test_default_governamce_parameters_constraints());
+    let governance_parameters_constraints = Some(test_default_governance_parameters_constraints());
 
     // constructor - invalid parameters
     parameters.quorum = 64_u32;

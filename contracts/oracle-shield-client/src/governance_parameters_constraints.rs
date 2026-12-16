@@ -1,15 +1,11 @@
 use {
-    crate::{Error, GovernanceParameters},
+    crate::{Error, GovernanceParameters, constants},
     soroban_sdk::{Env, contracttype},
 };
 
-const ONE_MINUTE_SECONDS: u64 = 60;
-const ONE_HOUR_SECONDS: u64 = 60 * ONE_MINUTE_SECONDS;
-const ONE_DAY_SECONDS: u64 = 24 * ONE_HOUR_SECONDS;
-
-const DEFAULT_MIN_TIMELOCK_DELAY_SECONDS: u64 = ONE_DAY_SECONDS;
-const DEFAULT_MAX_TIMELOCK_DELAY_SECONDS: u64 = 7 * ONE_DAY_SECONDS;
-const MAX_MAX_TIMELOCK_DELAY_SECONDS: u64 = 30 * ONE_DAY_SECONDS;
+const DEFAULT_MIN_TIMELOCK_DELAY_SECONDS: u64 = constants::ONE_DAY_SECONDS;
+const DEFAULT_MAX_TIMELOCK_DELAY_SECONDS: u64 = 7 * constants::ONE_DAY_SECONDS;
+const MAX_MAX_TIMELOCK_DELAY_SECONDS: u64 = 30 * constants::ONE_DAY_SECONDS;
 
 const _: () = {
     assert!(DEFAULT_MIN_TIMELOCK_DELAY_SECONDS <= DEFAULT_MAX_TIMELOCK_DELAY_SECONDS);

@@ -18,11 +18,11 @@ pub trait Governance {
     fn schedule_set_parameters(env: Env, parameters: Parameters) -> Result<(), Error>;
 
     /// execute a scheduled parameter change
-    /// fails if timelock delay is not yet elapsed, no change scheduled or scheduled changed expired
+    /// fails if timelock delay is not yet elapsed, no change scheduled or scheduled change expired
     fn execute_set_parameters(env: Env) -> Result<(), Error>;
 
     /// cancel a scheduled parameter change
-    /// fails if timelock delay is not yet elapsed, no change scheduled or scheduled changed expired
+    /// fails if timelock delay is not yet elapsed, no change scheduled or scheduled change expired
     ///
     /// restricted to admin
     fn cancel_set_parameters(env: Env) -> Result<(), Error>;
@@ -80,11 +80,11 @@ pub trait Governance {
     ) -> Result<(), Error>;
 
     /// execute a scheduled governance parameter change
-    /// fails if timelock delay is not yet elapsed, no change scheduled or scheduled changed expired
+    /// fails if timelock delay is not yet elapsed, no change scheduled or scheduled change expired
     fn execute_set_governance_params(env: Env) -> Result<(), Error>;
 
     /// cancel a scheduled governance parameter change
-    /// fails if timelock delay is not yet elapsed, no change scheduled or scheduled changed expired
+    /// fails if timelock delay is not yet elapsed, no change scheduled or scheduled change expired
     ///
     /// restricted to admin
     fn cancel_set_governance_params(env: Env) -> Result<(), Error>;
@@ -219,6 +219,6 @@ pub trait Contract {
 
     /// retrieve version of the contract
     ///
-    /// returns2 the version (major, minor, patch)
+    /// returns the version (major, minor, patch)
     fn version() -> (u32, u32, u32);
 }
