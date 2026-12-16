@@ -47,6 +47,7 @@
 //! ```
 #![no_std]
 
+mod constants;
 mod contract_interface;
 mod error;
 mod governance_parameters;
