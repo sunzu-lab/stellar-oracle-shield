@@ -47,6 +47,7 @@
 //! ```
 #![no_std]
 
+mod action;
 mod constants;
 mod contract_interface;
 mod error;
@@ -55,6 +56,7 @@ mod governance_parameters_constraints;
 mod parameters;
 mod status;
 
+pub use action::*;
 pub use contract_interface::*;
 pub use error::*;
 pub use governance_parameters::*;

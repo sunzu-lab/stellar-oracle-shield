@@ -1,6 +1,5 @@
 mod events;
 mod parameters_v1;
-mod time_locked;
 
 use {
     crate::score::{AggregatedScore, Score, TimestampedScore},
@@ -10,9 +9,9 @@ use {
         contracttype,
     },
     stellar_oracle_shield_client::{
-        Error, GovernanceParameters, GovernanceParametersConstraints, Parameters, Status,
+        Action, ActionType, DiffAction, Error, GovernanceParameters,
+        GovernanceParametersConstraints, Parameters, Status, TimeLockedAction,
     },
-    time_locked::*,
 };
 
 contractmeta!(key = "name", val = env!("CARGO_PKG_NAME"));
@@ -38,20 +37,6 @@ enum DataKey {
     GovernanceParameters,
     /// contract governance parameters constraints (immutable)
     GovernanceParametersConstraints,
-}
-
-/// scheduled operations storage keys
-#[derive(Clone, Debug, Eq, PartialEq)]
-#[contracttype]
-enum ScheduledKey {
-    /// pending administrator
-    Admin,
-    /// pending parameters
-    Parameters,
-    /// pending governance parameters
-    GovernanceParameters,
-    /// pending upgrade
-    Upgrade,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -156,118 +141,157 @@ impl Contract {
         parameters
     }
 
-    fn schedule<T>(env: &Env, key: &ScheduledKey, value: T) -> Result<T::TimeLocked, Error>
-    where
-        T: IntoTimeLocked,
-    {
+    fn storage_schedule_action(
+        env: &Env,
+        key: &ActionType,
+        action: Action,
+    ) -> Result<TimeLockedAction, Error> {
         let storage = env.storage().temporary();
-        if storage.has(key) {
+        if storage.has(&key) {
             return Err(Error::ScheduledOperationInProgress);
         }
 
         let governance_parameters = Self::get_governance_params(env);
         let now = env.ledger().timestamp();
         let valid_after = now + governance_parameters.timelock_delay_seconds;
-        let value = value.into_time_locked(valid_after);
+        let valid_until = valid_after + governance_parameters.execution_window_seconds;
+        let timelocked_action = TimeLockedAction {
+            action,
+            valid_after,
+            valid_until,
+        };
 
-        storage.set(key, &value);
+        storage.set(key, &timelocked_action);
         let ttl_extension = governance_parameters.required_ttl();
         storage.extend_ttl(key, ttl_extension, ttl_extension);
-        Ok(value)
+        Ok(timelocked_action)
     }
 
-    fn unschedule_if_valid<T>(env: &Env, key: &ScheduledKey) -> Result<T, Error>
-    where
-        T: IntoTimeLocked,
-    {
+    fn storage_unschedule_if_valid(env: &Env, key: &ActionType) -> Result<Action, Error> {
         let storage = env.storage().temporary();
-        let time_locked = storage
-            .get::<ScheduledKey, T::TimeLocked>(key)
-            .ok_or(Error::Expired)?;
+        let time_locked_action: TimeLockedAction = storage.get(key).ok_or(Error::Expired)?;
 
-        if env.ledger().timestamp() < time_locked.valid_after() {
+        if env.ledger().timestamp() < time_locked_action.valid_after {
             return Err(Error::TimeLocked);
         }
 
+        if env.ledger().timestamp() > time_locked_action.valid_until {
+            return Err(Error::Expired);
+        }
+
         storage.remove(key);
-        Ok(time_locked.inner())
+        Ok(time_locked_action.action)
     }
 
-    fn unschedule<T>(env: &Env, key: &ScheduledKey) -> Result<T, Error>
-    where
-        T: IntoTimeLocked,
-    {
+    fn storage_unschedule(env: &Env, key: &ActionType) -> Result<Action, Error> {
         let storage = env.storage().temporary();
-        let time_locked: T::TimeLocked = storage.get(&key).ok_or(Error::Expired)?;
+        let time_locked_action: TimeLockedAction = storage.get(&key).ok_or(Error::Expired)?;
 
         storage.remove(key);
-        Ok(time_locked.inner())
+        Ok(time_locked_action.action)
     }
 
-    fn schedule_set_parameters(env: Env, parameters: Parameters) -> Result<(), Error> {
-        parameters.is_valid()?;
-        let parameters = Self::schedule(&env, &ScheduledKey::Parameters, parameters)?;
+    fn schedule_action(env: Env, action: Action) -> Result<(), Error> {
+        // validation
+        match &action {
+            Action::SetParameters(parameters) => {
+                parameters.is_valid()?;
+            }
+            Action::SetGovernanceParameters(governance_parameters) => {
+                let governance_parameters_constraints =
+                    Self::get_governance_parameters_constraints(&env);
+                governance_parameters.is_valid(&env, &governance_parameters_constraints)?;
+            }
+            Action::Upgrade(_) => {} // no trivial way to check a wasm with this hash is deployed
+            Action::AdminTransfer(_) => {}
+        }
 
-        let event = ParametersChangeInitiated { parameters };
+        let time_locked_action = Self::storage_schedule_action(&env, &action.get_type(), action)?;
+        let event = ActionScheduled { time_locked_action };
         event.publish(&env);
 
         Ok(())
     }
 
-    fn execute_set_parameters(env: Env) -> Result<(), Error> {
-        let parameters: Parameters = Self::unschedule_if_valid(&env, &ScheduledKey::Parameters)?;
-        Self::set_parameters(&env, parameters);
+    fn schedule_diff_action(env: Env, diff_action: DiffAction) -> Result<(), Error> {
+        // convert diff actions to complete actions
+        let action = match diff_action {
+            DiffAction::SetMaxStaleness(max_staleness) => {
+                let mut parameters = Self::get_parameters(&env);
+                parameters.max_staleness = max_staleness;
+                Action::SetParameters(parameters)
+            }
+            DiffAction::SetMaxDeviation(max_deviation) => {
+                let mut parameters = Self::get_parameters(&env);
+                parameters.max_deviation = max_deviation;
+                Action::SetParameters(parameters)
+            }
+            DiffAction::SetQuorum(quorum) => {
+                let mut parameters = Self::get_parameters(&env);
+                parameters.quorum = quorum;
+                Action::SetParameters(parameters)
+            }
+            DiffAction::AddOperator(operator) => {
+                let mut parameters = Self::get_parameters(&env);
+                parameters.operators.set(operator, ());
+                Action::SetParameters(parameters)
+            }
+            DiffAction::RemoveOperator(operator) => {
+                let mut parameters = Self::get_parameters(&env);
+                parameters.operators.remove(operator);
+                Action::SetParameters(parameters)
+            }
+            DiffAction::SetOperators(operators) => {
+                let mut parameters = Self::get_parameters(&env);
+                parameters.operators = operators;
+                Action::SetParameters(parameters)
+            }
+            DiffAction::SetTimeLockDelaySeconds(timelock_delay_seconds) => {
+                let mut governance_parameters = Self::get_governance_params(&env);
+                governance_parameters.timelock_delay_seconds = timelock_delay_seconds;
+                Action::SetGovernanceParameters(governance_parameters)
+            }
+            DiffAction::SetExecutionWindowSeconds(execution_window_seconds) => {
+                let mut governance_parameters = Self::get_governance_params(&env);
+                governance_parameters.execution_window_seconds = execution_window_seconds;
+                Action::SetGovernanceParameters(governance_parameters)
+            }
+        };
+
+        Self::schedule_action(env, action)
+    }
+
+    fn execute_scheduled_action(env: Env, action_type: ActionType) -> Result<(), Error> {
+        let action: Action = Self::storage_unschedule_if_valid(&env, &action_type)?;
+        match action {
+            Action::SetParameters(parameters) => {
+                Self::set_parameters(&env, parameters);
+            }
+            Action::SetGovernanceParameters(governance_parameters) => {
+                Self::set_governance_parameters(&env, governance_parameters);
+            }
+            Action::Upgrade(wasm_hash) => {
+                Self::upgrade(&env, wasm_hash)?;
+            }
+            Action::AdminTransfer(admin) => {
+                Self::transfer_admin(&env, admin)?;
+            }
+        }
 
         Ok(())
     }
 
-    fn cancel_set_parameters(env: Env) -> Result<(), Error> {
-        let parameters: Parameters = Self::unschedule(&env, &ScheduledKey::Parameters)?;
-        let event = ParametersChangeCancelled { parameters };
+    fn cancel_scheduled_action(env: Env, action_type: ActionType) -> Result<(), Error> {
+        let action: Action = Self::storage_unschedule(&env, &action_type)?;
+        let event = ActionCancelled { action };
         event.publish(&env);
 
         Ok(())
     }
 
-    fn get_scheduled_parameters(env: &Env) -> Option<TimeLockedParameters> {
+    fn get_scheduled_action(env: Env, action_type: ActionType) -> Option<TimeLockedAction> {
         let storage = env.storage().temporary();
-        storage.get(&ScheduledKey::Parameters)
-    }
-
-    fn schedule_set_max_staleness(env: Env, max_staleness: u64) -> Result<(), Error> {
-        let mut parameters = Self::get_parameters(&env);
-        parameters.max_staleness = max_staleness;
-        Self::schedule_set_parameters(env, parameters)
-    }
-
-    fn schedule_set_max_deviation(env: Env, max_deviation: u32) -> Result<(), Error> {
-        let mut parameters = Self::get_parameters(&env);
-        parameters.max_deviation = max_deviation;
-        Self::schedule_set_parameters(env, parameters)
-    }
-
-    fn schedule_set_quorum(env: Env, quorum: u32) -> Result<(), Error> {
-        let mut parameters = Self::get_parameters(&env);
-        parameters.quorum = quorum;
-        Self::schedule_set_parameters(env, parameters)
-    }
-
-    fn schedule_add_operator(env: Env, operator: Address) -> Result<(), Error> {
-        let mut parameters = Self::get_parameters(&env);
-        parameters.operators.set(operator, ());
-        Self::schedule_set_parameters(env, parameters)
-    }
-
-    fn schedule_remove_operator(env: Env, operator: Address) -> Result<(), Error> {
-        let mut parameters = Self::get_parameters(&env);
-        parameters.operators.remove(operator);
-        Self::schedule_set_parameters(env, parameters)
-    }
-
-    fn schedule_set_operators(env: Env, operators: Map<Address, ()>) -> Result<(), Error> {
-        let mut parameters = Self::get_parameters(&env);
-        parameters.operators = operators;
-        Self::schedule_set_parameters(env, parameters)
+        storage.get(&action_type)
     }
 
     fn set_admin(env: &Env, admin: Address) {
@@ -343,43 +367,6 @@ impl Contract {
         let governance_parameters_constraints = GovernanceParametersConstraints::default();
         Self::set_governance_parameters_constraints(env, governance_parameters_constraints.clone());
         governance_parameters_constraints
-    }
-
-    fn schedule_set_governance_params(
-        env: Env,
-        parameters: GovernanceParameters,
-    ) -> Result<(), Error> {
-        let governance_parameters_constraints = Self::get_governance_parameters_constraints(&env);
-        parameters.is_valid(&env, &governance_parameters_constraints)?;
-        let parameters = Self::schedule(&env, &ScheduledKey::GovernanceParameters, parameters)?;
-
-        let event = GovernanceParamsChangeInit { parameters };
-        event.publish(&env);
-
-        Ok(())
-    }
-
-    fn execute_set_governance_params(env: Env) -> Result<(), Error> {
-        let parameters: GovernanceParameters =
-            Self::unschedule_if_valid(&env, &ScheduledKey::GovernanceParameters)?;
-        Self::set_governance_parameters(&env, parameters);
-
-        Ok(())
-    }
-
-    fn cancel_set_governance_params(env: Env) -> Result<(), Error> {
-        let parameters: GovernanceParameters =
-            Self::unschedule(&env, &ScheduledKey::GovernanceParameters)?;
-
-        let event = GovernanceParamsChangeCancel { parameters };
-        event.publish(&env);
-
-        Ok(())
-    }
-
-    fn get_scheduled_governance_params(env: &Env) -> Option<TimeLockedGovernanceParameters> {
-        let storage = env.storage().temporary();
-        storage.get(&ScheduledKey::GovernanceParameters)
     }
 
     fn set_scores(
@@ -509,80 +496,30 @@ impl Contract {
         Ok(score.score.into())
     }
 
-    fn schedule_upgrade(env: Env, wasm_hash: BytesN<32>) -> Result<(), Error> {
-        let wasm_hash = Self::schedule(&env, &ScheduledKey::Upgrade, wasm_hash)?;
-
-        let event = UpgradeInitiated { wasm_hash };
-        event.publish(&env);
-
-        Ok(())
-    }
-
-    fn execute_upgrade(env: Env) -> Result<(), Error> {
-        let wasm_hash: BytesN<32> = Self::unschedule_if_valid(&env, &ScheduledKey::Upgrade)?;
-
+    fn upgrade(env: &Env, wasm_hash: BytesN<32>) -> Result<(), Error> {
         // also remove scheduled operations signed in previous version
-        let _ = Self::cancel_set_parameters(env.clone());
-        let _ = Self::cancel_set_governance_params(env.clone());
-        let _ = Self::cancel_admin_transfer(env.clone());
+        let _ = Self::cancel_scheduled_action(env.clone(), ActionType::SetParameters);
+        let _ = Self::cancel_scheduled_action(env.clone(), ActionType::SetGovernanceParameters);
+        let _ = Self::cancel_scheduled_action(env.clone(), ActionType::AdminTransfer);
 
         let executable = ContractExecutable::Wasm(wasm_hash.clone());
         env.deployer().update_current_contract(executable);
 
-        let event = UpgradeExecuted { wasm_hash };
-        event.publish(&env);
+        let event = Upgraded { wasm_hash };
+        event.publish(env);
 
         Ok(())
     }
 
-    fn cancel_upgrade(env: Env) -> Result<(), Error> {
-        let wasm_hash: BytesN<32> = Self::unschedule(&env, &ScheduledKey::Upgrade)?;
-
-        let event = UpgradeCancelled { wasm_hash };
-        event.publish(&env);
-
-        Ok(())
-    }
-
-    fn get_scheduled_upgrade(env: &Env) -> Option<TimeLockedWasm> {
-        let storage = env.storage().temporary();
-        storage.get(&ScheduledKey::Upgrade)
-    }
-
-    fn schedule_admin_transfer(env: Env, new_admin: Address) -> Result<(), Error> {
-        let admin = Self::schedule(&env, &ScheduledKey::Admin, new_admin)?;
-
-        let event = AdminTransferInitiated { admin };
-        event.publish(&env);
-
-        Ok(())
-    }
-
-    fn cancel_admin_transfer(env: Env) -> Result<(), Error> {
-        let admin: Address = Self::unschedule(&env, &ScheduledKey::Admin)?;
-
-        let event = AdminTransferCancelled { admin };
-        event.publish(&env);
-
-        Ok(())
-    }
-
-    fn execute_admin_transfer(env: Env) -> Result<(), Error> {
-        let admin: Address = Self::unschedule_if_valid(&env, &ScheduledKey::Admin)?;
-
+    fn transfer_admin(env: &Env, admin: Address) -> Result<(), Error> {
         // also remove scheduled operations signed by previous admin
-        let _ = Self::cancel_set_parameters(env.clone());
-        let _ = Self::cancel_set_governance_params(env.clone());
-        let _ = Self::cancel_upgrade(env.clone());
+        let _ = Self::cancel_scheduled_action(env.clone(), ActionType::SetParameters);
+        let _ = Self::cancel_scheduled_action(env.clone(), ActionType::SetGovernanceParameters);
+        let _ = Self::cancel_scheduled_action(env.clone(), ActionType::Upgrade);
 
-        Self::set_admin(&env, admin);
+        Self::set_admin(env, admin);
 
         Ok(())
-    }
-
-    fn get_scheduled_admin(env: &Env) -> Option<TimeLockedAddress> {
-        let storage = env.storage().temporary();
-        storage.get(&ScheduledKey::Admin)
     }
 }
 
@@ -595,138 +532,68 @@ const fn parse_version(s: &str) -> u32 {
 
 #[contractimpl]
 impl stellar_oracle_shield_client::Governance for Contract {
-    /// schedule a parameter change. The change can be applied after current timelock delay
-    /// fails if a change is already pending. Is has to be cancelled first.
+    /// schedule an action on the contract. The action can be applied after current timelock delay
+    /// fails if an action of same type is already pending. Is has to be cancelled first.
     ///
     /// restricted to admin
-    fn schedule_set_parameters(env: Env, parameters: Parameters) -> Result<(), Error> {
+    fn schedule_action(env: Env, action: Action) -> Result<(), Error> {
         let admin = Contract::get_admin(&env)?;
         admin.require_auth();
-        Contract::schedule_set_parameters(env, parameters)
+        Contract::schedule_action(env, action)
     }
 
-    /// execute a scheduled parameter change
-    /// fails if timelock delay is not yet elapsed, no change scheduled or scheduled change expired
-    fn execute_set_parameters(env: Env) -> Result<(), Error> {
+    /// schedule a diff action on the contract. The action can be applied after current timelock delay
+    /// fails if an action of same type is already pending. Is has to be cancelled first.
+    ///
+    /// restricted to admin
+    fn schedule_diff_action(env: Env, diff_action: DiffAction) -> Result<(), Error> {
+        let admin = Contract::get_admin(&env)?;
+        admin.require_auth();
+        Contract::schedule_diff_action(env, diff_action)
+    }
+
+    /// execute a scheduled action of `action_type`
+    /// fails if timelock delay is not yet elapsed, no action scheduled or scheduled action expired
+    ///
+    /// restricted to new admin for AdminTransfer action.
+    /// Otherwise, unrestricted
+    fn execute_scheduled_action(env: Env, action_type: ActionType) -> Result<(), Error> {
+        if action_type == ActionType::AdminTransfer {
+            // important - the execution must be triggered by new administrator
+            // to ensure the address is valid
+            let pending_action =
+                Contract::get_scheduled_action(env.clone(), action_type).ok_or(Error::Expired)?;
+            let Action::AdminTransfer(scheduled_admin) = pending_action.action else {
+                panic!("unexpected action variant")
+            };
+            scheduled_admin.require_auth();
+        } // else {
         // note - no auth required, pending parameter has already been authorized
-        Contract::execute_set_parameters(env)
+        //}
+
+        Contract::execute_scheduled_action(env, action_type)
     }
 
-    /// cancel a scheduled parameter change
-    /// fails if timelock delay is not yet elapsed, no change scheduled or scheduled change expired
+    /// cancel a scheduled action of `action_type`
+    /// fails if no action scheduled
     ///
     /// restricted to admin
-    fn cancel_set_parameters(env: Env) -> Result<(), Error> {
+    fn cancel_scheduled_action(env: Env, action_type: ActionType) -> Result<(), Error> {
         let admin = Contract::get_admin(&env)?;
         admin.require_auth();
-        Contract::cancel_set_parameters(env)
+        Contract::cancel_scheduled_action(env, action_type)
+    }
+
+    /// scheduled action if any
+    fn get_scheduled_action(env: Env, action_type: ActionType) -> Option<TimeLockedAction> {
+        // public - no auth
+        Contract::get_scheduled_action(env, action_type)
     }
 
     /// contract parameter set (active)
     fn get_parameters(env: Env) -> Parameters {
         // public - no auth
         Contract::get_parameters(&env)
-    }
-
-    /// scheduled contract parameter set if any
-    fn get_scheduled_parameters(env: Env) -> Option<Parameters> {
-        // public - no auth
-        Contract::get_scheduled_parameters(&env).map(|t| t.value)
-    }
-
-    /// schedule max staleness for all pairs score
-    /// simple helper over schedule_set_parameters
-    /// simple helper over `schedule_set_parameters` using current parameters
-    ///
-    /// restricted to admin
-    fn schedule_set_max_staleness(env: Env, max_staleness: u64) -> Result<(), Error> {
-        let admin = Contract::get_admin(&env)?;
-        admin.require_auth();
-        Contract::schedule_set_max_staleness(env, max_staleness)
-    }
-
-    /// schedule maximum deviation from the median for a fresh score to be considered agreeing
-    /// simple helper over schedule_set_parameters
-    /// simple helper over `schedule_set_parameters` using current parameters
-    ///
-    /// restricted to admin
-    fn schedule_set_max_deviation(env: Env, max_deviation: u32) -> Result<(), Error> {
-        let admin = Contract::get_admin(&env)?;
-        admin.require_auth();
-        Contract::schedule_set_max_deviation(env, max_deviation)
-    }
-
-    /// set minimum number of fresh scores agreeing with the median score. Defaults to one.
-    /// Zero disables the quorum constraint but still requires a fresh score.
-    /// simple helper over schedule_set_parameters
-    /// simple helper over `schedule_set_parameters` using current parameters
-    ///
-    /// restricted to admin
-    fn schedule_set_quorum(env: Env, quorum: u32) -> Result<(), Error> {
-        let admin = Contract::get_admin(&env)?;
-        admin.require_auth();
-        Contract::schedule_set_quorum(env, quorum)
-    }
-
-    /// schedule add operator
-    /// simple helper over schedule_set_parameters
-    /// simple helper over `schedule_set_parameters` using current parameters
-    ///
-    /// restricted to admin
-    fn schedule_add_operator(env: Env, operator: Address) -> Result<(), Error> {
-        let admin = Contract::get_admin(&env)?;
-        admin.require_auth();
-        Contract::schedule_add_operator(env, operator)
-    }
-
-    /// schedule remove operator - simple helper over schedule_set_parameters
-    /// simple helper over `schedule_set_parameters` using current parameters
-    ///
-    /// restricted to admin
-    fn schedule_remove_operator(env: Env, operator: Address) -> Result<(), Error> {
-        let admin = Contract::get_admin(&env)?;
-        admin.require_auth();
-        Contract::schedule_remove_operator(env, operator)
-    }
-
-    /// schedule set operators - simple helper over schedule_set_parameters
-    /// simple helper over `schedule_set_parameters` using current parameters
-    ///
-    /// restricted to admin
-    fn schedule_set_operators(env: Env, operators: Map<Address, ()>) -> Result<(), Error> {
-        let admin = Contract::get_admin(&env)?;
-        admin.require_auth();
-        Contract::schedule_set_operators(env, operators)
-    }
-
-    /// schedule a governance parameter change. The change can be applied after current timelock delay
-    /// fails if a changed is already pending. Is has to be cancelled first.
-    ///
-    /// restricted to admin
-    fn schedule_set_governance_params(
-        env: Env,
-        parameters: GovernanceParameters,
-    ) -> Result<(), Error> {
-        let admin = Contract::get_admin(&env)?;
-        admin.require_auth();
-        Contract::schedule_set_governance_params(env, parameters)
-    }
-
-    /// execute a scheduled governance parameter change
-    /// fails if timelock delay is not yet elapsed, no change scheduled or scheduled change expired
-    fn execute_set_governance_params(env: Env) -> Result<(), Error> {
-        // note - no auth required, pending parameter has already been authorized
-        Contract::execute_set_governance_params(env)
-    }
-
-    /// cancel a scheduled governance parameter change
-    /// fails if timelock delay is not yet elapsed, no change scheduled or scheduled change expired
-    ///
-    /// restricted to admin
-    fn cancel_set_governance_params(env: Env) -> Result<(), Error> {
-        let admin = Contract::get_admin(&env)?;
-        admin.require_auth();
-        Contract::cancel_set_governance_params(env)
     }
 
     /// contract governance parameter set (active)
@@ -739,88 +606,6 @@ impl stellar_oracle_shield_client::Governance for Contract {
     fn get_governance_constraints(env: Env) -> GovernanceParametersConstraints {
         // public - no auth
         Contract::get_governance_parameters_constraints(&env)
-    }
-
-    /// scheduled contract governance parameter set if any
-    fn get_scheduled_governance_params(env: Env) -> Option<GovernanceParameters> {
-        // public - no auth
-        Contract::get_scheduled_governance_params(&env).map(|t| t.value)
-    }
-
-    /// schedule an upgrade of the contract
-    /// `new_wasm_hash` - hash of the new wasm
-    /// fails if an upgrade is already pending. Is has to be cancelled first.
-    ///
-    /// restricted to admin
-    fn schedule_upgrade(env: Env, new_wasm_hash: BytesN<32>) -> Result<(), Error> {
-        let admin = Contract::get_admin(&env)?;
-        admin.require_auth();
-        Contract::schedule_upgrade(env, new_wasm_hash)
-    }
-
-    /// execute a scheduled upgrade
-    /// fails if timelock delay is not yet elapsed, no upgrade scheduled or scheduled upgrade expired
-    fn execute_upgrade(env: Env) -> Result<(), Error> {
-        // note - no auth required, pending action has already been authorized
-        Contract::execute_upgrade(env)
-    }
-
-    /// cancel a scheduled upgrade
-    /// fails if timelock delay is not yet elapsed, no upgrade scheduled or scheduled upgrade expired
-    ///
-    /// restricted to admin
-    fn cancel_upgrade(env: Env) -> Result<(), Error> {
-        let admin = Contract::get_admin(&env)?;
-        admin.require_auth();
-        Contract::cancel_upgrade(env)
-    }
-
-    /// scheduled upgrade if any
-    fn get_scheduled_upgrade(env: Env) -> Option<BytesN<32>> {
-        // public - no auth
-        Contract::get_scheduled_upgrade(&env).map(|t| t.value)
-    }
-
-    /// schedule an hand over administration privileges
-    /// current administrator will keep administration privileges
-    /// until new_admin has accepted them
-    /// fails if a transfer is already pending. Is has to be cancelled first.
-    ///
-    /// restricted to admin
-    fn schedule_admin_transfer(env: Env, new_admin: Address) -> Result<(), Error> {
-        let admin = Contract::get_admin(&env)?;
-        admin.require_auth();
-        Contract::schedule_admin_transfer(env, new_admin)
-    }
-
-    /// accept administration privileges
-    /// fails if timelock delay is not yet elapsed, no transfer scheduled or scheduled transfer expired
-    ///
-    /// restricted to *pending* admin
-    fn execute_admin_transfer(env: Env) -> Result<(), Error> {
-        // important - the execution must be triggered by new administrator
-        // to ensure the address is valid
-        let scheduled_admin = Contract::get_scheduled_admin(&env)
-            .map(|t| t.value)
-            .ok_or(Error::Expired)?;
-        scheduled_admin.require_auth();
-        Contract::execute_admin_transfer(env)
-    }
-
-    /// cancel pending hand over administration privileges
-    /// fails if timelock delay is not yet elapsed, no transfer scheduled or scheduled transfer expired
-    ///
-    /// restricted to admin
-    fn cancel_admin_transfer(env: Env) -> Result<(), Error> {
-        let admin = Contract::get_admin(&env)?;
-        admin.require_auth();
-        Contract::cancel_admin_transfer(env)
-    }
-
-    /// scheduled admin transfer if any
-    fn get_scheduled_admin(env: Env) -> Option<Address> {
-        // public - no auth
-        Contract::get_scheduled_admin(&env).map(|t| t.value)
     }
 }
 

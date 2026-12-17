@@ -1,7 +1,8 @@
 use {
-    super::time_locked::*,
     soroban_sdk::{Address, BytesN, contractevent},
-    stellar_oracle_shield_client::{GovernanceParameters, Parameters, Status},
+    stellar_oracle_shield_client::{
+        Action, GovernanceParameters, Parameters, Status, TimeLockedAction,
+    },
 };
 
 #[contractevent(data_format = "single-value")]
@@ -23,13 +24,13 @@ pub struct StatusChange {
 }
 
 #[contractevent(data_format = "single-value")]
-pub struct ParametersChangeInitiated {
-    pub parameters: TimeLockedParameters,
+pub struct ActionScheduled {
+    pub time_locked_action: TimeLockedAction,
 }
 
 #[contractevent(data_format = "single-value")]
-pub struct ParametersChangeCancelled {
-    pub parameters: Parameters,
+pub struct ActionCancelled {
+    pub action: Action,
 }
 
 #[contractevent(data_format = "single-value")]
@@ -38,43 +39,13 @@ pub struct ParametersChange {
 }
 
 #[contractevent(data_format = "single-value")]
-pub struct GovernanceParamsChangeInit {
-    pub parameters: TimeLockedGovernanceParameters,
-}
-
-#[contractevent(data_format = "single-value")]
-pub struct GovernanceParamsChangeCancel {
-    pub parameters: GovernanceParameters,
-}
-
-#[contractevent(data_format = "single-value")]
 pub struct GovernanceParamsChange {
     pub parameters: GovernanceParameters,
 }
 
 #[contractevent(data_format = "single-value")]
-pub struct UpgradeInitiated {
-    pub wasm_hash: TimeLockedWasm,
-}
-
-#[contractevent(data_format = "single-value")]
-pub struct UpgradeCancelled {
+pub struct Upgraded {
     pub wasm_hash: BytesN<32>,
-}
-
-#[contractevent(data_format = "single-value")]
-pub struct UpgradeExecuted {
-    pub wasm_hash: BytesN<32>,
-}
-
-#[contractevent(data_format = "single-value")]
-pub struct AdminTransferInitiated {
-    pub admin: TimeLockedAddress,
-}
-
-#[contractevent(data_format = "single-value")]
-pub struct AdminTransferCancelled {
-    pub admin: Address,
 }
 
 #[contractevent(data_format = "single-value")]
