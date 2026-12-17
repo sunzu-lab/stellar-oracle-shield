@@ -3,17 +3,6 @@ use {
     soroban_sdk::{Address, BytesN, Map, contracttype},
 };
 
-/// oracle shield schedulable action type
-/// at most one pending action allowed by type
-#[contracttype]
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ActionType {
-    SetParameters,
-    SetGovernanceParameters,
-    Upgrade,
-    AdminTransfer,
-}
-
 /// oracle shield schedulable actions
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -36,17 +25,6 @@ pub enum Action {
     ///
     /// restricted to admin
     AdminTransfer(Address),
-}
-
-impl Action {
-    pub fn get_type(&self) -> ActionType {
-        match self {
-            Self::SetParameters(_) => ActionType::SetParameters,
-            Self::SetGovernanceParameters(_) => ActionType::SetGovernanceParameters,
-            Self::Upgrade(_) => ActionType::Upgrade,
-            Self::AdminTransfer(_) => ActionType::AdminTransfer,
-        }
-    }
 }
 
 /// oracle shield scheduled actions
