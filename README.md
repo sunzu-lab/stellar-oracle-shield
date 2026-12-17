@@ -119,13 +119,16 @@ The administrator is configured when the contract is deployed.
 The administrator can:
 
 * modify the contract parameters
-** replace the allowed operator set with `schedule_set_operators`, or update it with `schedule_add_operator` and `schedule_remove_operator`;
-** change the global maximum report age with `schedule_set_max_staleness`;
-** configure score agreement with `schedule_set_max_deviation` and `schedule_set_quorum`;
+** replace the allowed operator set, or update it;
+** change the global maximum report age;
+** configure score agreement;
 * modify the governance parameters
-** change timelock delay with `schedule_set_governance_params`
+** change timelock delay
+** change execution window
 * upgrade the contract WASM.
 * hand over its privileges
+
+see contract `schedule_action` and `schedule_diff_action`.
 
 ### Operators
 
@@ -150,26 +153,10 @@ version()                -> (u32, u32, u32)
 Administrative functions are:
 
 ```text
-schedule_set_parameters(parameters)
-  -- and partial versions
-  schedule_set_operators(operators)
-  schedule_add_operator(operator)
-  schedule_remove_operator(operator)
-  schedule_set_max_staleness(max_staleness)
-  schedule_set_max_deviation(max_deviation)
-  schedule_set_quorum(quorum)
-execute_set_parameters()
-cancel_set_parameters()
-schedule_set_governance_params(governance_parameters)
-execute_set_governance_params()
-cancel_set_governance_params()
-schedule_upgrade(new_wasm_hash)
-execute_upgrade()
-cancel_upgrade()
-schedule_admin_transfer(new_admin)
-execute_admin_transfer()
-cancel_admin_transfer()
-execute_admin_transfer()
+schedule_action(action)
+schedule_diff_action(diff_action)
+execute_scheduled_action()
+cancel_scheduled_action()
 ```
 
 Operator functions are:
@@ -277,26 +264,24 @@ Configure the operator:
 
 ```bash
 ./invoke testnet alice \
-  schedule_add_operator \
-  --operator <OPERATOR_ADDRESS>
+  schedule_diff_action --diff-action '{"AddOperator":"<OPERATOR_ADDRESS>"}'
 
 # wait timelock delay and then
 
 ./invoke testnet alice \
-  execute_set_parameters
+  execute_scheduled_action --action_type SetParameters
 ```
 
 Optionally change the default maximum staleness:
 
 ```bash
 ./invoke testnet alice \
-  schedule_set_max_staleness \
-  --max_staleness 900
+  schedule_diff_action --diff_action '{"SetMaxStaleness":900}'
 
 # wait timelock delay and then
 
 ./invoke testnet alice \
-  execute_set_parameters
+  execute_scheduled_action --action_type SetParameters
 ```
 
 The value is expressed in seconds. For example, `900` excludes reports older than 15 minutes.
@@ -319,14 +304,12 @@ prepare a parameters.json file:
 
 ```bash
 ./invoke testnet alice \
-  schedule_set_parameters \
-  --parameters "$(cat parameters.json)"
-
+  schedule_action --action "{\"SetParameters\":$(cat scafolding/parameters.json)}"
 
 # wait timelock delay and then
 
 ./invoke testnet alice \
-  execute_set_parameters
+  execute_scheduled_action --action_type SetParameters
 ```
 
 Each operator must publish its own report for each monitored pair. Reads fail with `QuorumNotReached` until enough fresh reports agree with the median.
@@ -339,7 +322,7 @@ Assuming a Stellar CLI identity named `operator` owns a registered operator addr
 
 ```bash
 ./invoke testnet operator \
-  set_score_from \
+  set_score \
   --operator <OPERATOR_ADDRESS> \
   --base <BASE_SAC_ADDRESS> \
   --quote <QUOTE_SAC_ADDRESS> \
@@ -505,7 +488,7 @@ The helper uploads the newly built WASM and invokes the existing contract's `sch
 
 Once the timelock is elapsed:
 ```bash
-./invoke testnet alice execute_upgrade
+./invoke testnet alice execute_scheduled_action --action_type Upgrade
 ```
 
 You can query the deployed contract version with:
