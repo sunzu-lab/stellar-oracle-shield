@@ -5,16 +5,9 @@ extern crate std;
 use {
     super::*,
     soroban_sdk::testutils::{
-        Address as AddressTrait, AuthorizedFunction, AuthorizedInvocation, ContractEvents, Events,
-        Ledger,
+        Address as AddressTrait, AuthorizedFunction, AuthorizedInvocation, Events, Ledger,
     },
-    soroban_sdk::{
-        Env, IntoVal, Symbol, TryFromVal, Val, Vec,
-        events::Event,
-        vec,
-        xdr::{ContractEvent, ContractEventBody, ScVal},
-    },
-    std::string::ToString,
+    soroban_sdk::{Env, IntoVal, Symbol, Val, Vec, events::Event, vec},
 };
 
 fn contract_auth_for(
@@ -205,27 +198,6 @@ impl<'a> ContractPrivateMethods for ContractClient<'a> {
         };
         self.env.as_contract(&self.address, body)
     }
-}
-
-fn get_topics(env: &Env, contract_event: &ContractEvent) -> std::vec::Vec<std::string::String> {
-    let scval_to_symbol = |s: &ScVal| -> std::string::String {
-        match s {
-            ScVal::Symbol(s) => Symbol::try_from_val(env, s).unwrap().to_string(),
-            _ => std::string::String::default(),
-        }
-    };
-
-    match &contract_event.body {
-        ContractEventBody::V0(body) => body.topics.iter().map(scval_to_symbol).collect(),
-    }
-}
-
-fn get_all_topics(env: &Env, events: &ContractEvents) -> std::vec::Vec<std::string::String> {
-    events
-        .events()
-        .iter()
-        .flat_map(|e| get_topics(env, e))
-        .collect()
 }
 
 #[test]

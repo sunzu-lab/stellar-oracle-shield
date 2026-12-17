@@ -41,7 +41,7 @@ def run(simulator: Simulator):
 
     # upgrade can't be execute before time lock delay
     with expect_contract_error() as contract_error_returned:
-        admin.execute_upgrade()
+        admin.execute_scheduled_action()
     assert (
         contract_error_returned.error == OracleShieldError.TimeLocked
     ), contract_error_returned.error
@@ -49,7 +49,7 @@ def run(simulator: Simulator):
     time.sleep(timelock_delay_seconds)
 
     # user is authorized to execute scheduled upgrade
-    user_as_admin.execute_upgrade()
+    user_as_admin.execute_scheduled_action()
 
     user = simulator.get_user()
     version = user.version()

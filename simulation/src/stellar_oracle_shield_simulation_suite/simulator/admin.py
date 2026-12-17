@@ -5,8 +5,6 @@ from stellar_oracle_shield_client.bindings import (
     Client as OracleShieldClient,
     Action,
     ActionKind,
-    ActionType,
-    ActionTypeKind,
     DiffAction,
     DiffActionKind,
     GovernanceParameters,
@@ -36,16 +34,14 @@ class Admin(ClientAccount):
             self.account,
         ).sign_and_submit()
 
-    def execute_scheduled_action(self, action_type: ActionType):
+    def execute_scheduled_action(self):
         self.client.execute_scheduled_action(
-            action_type,
             self.public_key,
             self.account,
         ).sign_and_submit()
 
-    def cancel_scheduled_action(self, action_type: ActionType):
+    def cancel_scheduled_action(self):
         self.client.cancel_scheduled_action(
-            action_type,
             self.public_key,
             self.account,
         ).sign_and_submit()
@@ -55,7 +51,7 @@ class Admin(ClientAccount):
         operator: Address | str = ope.public_key
         diff_action = DiffAction(DiffActionKind.AddOperator, add_operator=operator)
         self.schedule_diff_action(diff_action)
-        self.execute_scheduled_action(ActionType(ActionTypeKind.SetParameters))
+        self.execute_scheduled_action()
 
     def remove_operator(self, ope: Operator):
         """remove authorized operator"""
@@ -64,7 +60,7 @@ class Admin(ClientAccount):
             DiffActionKind.RemoveOperator, remove_operator=operator
         )
         self.schedule_diff_action(diff_action)
-        self.execute_scheduled_action(ActionType(ActionTypeKind.SetParameters))
+        self.execute_scheduled_action()
 
     def schedule_set_max_staleness(self, max_staleness: int):
         """schedule set max staleness for all pairs score
@@ -78,7 +74,7 @@ class Admin(ClientAccount):
         """set max staleness for all pairs score
         `max_staleness` - seconds"""
         self.schedule_set_max_staleness(max_staleness)
-        self.execute_scheduled_action(ActionType(ActionTypeKind.SetParameters))
+        self.execute_scheduled_action()
 
     def schedule_set_max_deviation(self, max_deviation: int):
         """schedule set maximum deviation from the median for a fresh score to be considered agreeing"""
@@ -90,7 +86,7 @@ class Admin(ClientAccount):
     def set_max_deviation(self, max_deviation: int):
         """set maximum deviation from the median for a fresh score to be considered agreeing"""
         self.schedule_set_max_deviation(max_deviation)
-        self.execute_scheduled_action(ActionType(ActionTypeKind.SetParameters))
+        self.execute_scheduled_action()
 
     def schedule_set_quorum(self, quorum: int):
         """shedule minimum number of fresh scores agreeing with the median score. Defaults to one.
@@ -102,10 +98,7 @@ class Admin(ClientAccount):
         """set minimum number of fresh scores agreeing with the median score. Defaults to one.
         Zero disables the quorum constraint but still requires a fresh score."""
         self.schedule_set_quorum(quorum)
-        self.execute_scheduled_action(ActionType(ActionTypeKind.SetParameters))
-
-    def cancel_set_parameters(self):
-        self.cancel_scheduled_action(ActionType(ActionTypeKind.SetParameters))
+        self.execute_scheduled_action()
 
     def transfer_admin(self, other_admin: Admin):
         """hand over administration privileges
@@ -114,10 +107,6 @@ class Admin(ClientAccount):
         new_admin: Address | str = other_admin.public_key
         action = Action(ActionKind.AdminTransfer, admin_transfer=new_admin)
         self.schedule_action(action)
-
-    def accept_admin(self):
-        """accept administration privileges"""
-        self.execute_scheduled_action(ActionType(ActionTypeKind.AdminTransfer))
 
     def schedule_set_governance_params(
         self, governance_parameters: GovernanceParameters
@@ -128,22 +117,12 @@ class Admin(ClientAccount):
         )
         self.schedule_action(action)
 
-    def execute_set_governance_params(self):
-        self.execute_scheduled_action(
-            ActionType(ActionTypeKind.SetGovernanceParameters)
-        )
-
     def schedule_upgrade(
         self,
         new_wasm_hash: bytes,
     ):
         action = Action(ActionKind.Upgrade, upgrade=new_wasm_hash)
         self.schedule_action(action)
-
-    def execute_upgrade(
-        self,
-    ):
-        self.execute_scheduled_action(ActionType(ActionTypeKind.Upgrade))
 
     def activate_timelock(self) -> float:
         governance_params = self.client.get_governance_params(self.public_key).result()
@@ -154,7 +133,7 @@ class Admin(ClientAccount):
         governance_params.timelock_delay_seconds = 5
 
         self.schedule_set_governance_params(governance_params)
-        self.execute_set_governance_params()
+        self.execute_scheduled_action()
 
         return governance_params.timelock_delay_seconds
 
@@ -169,7 +148,7 @@ class Admin(ClientAccount):
 
         self.schedule_set_governance_params(governance_params)
         time.sleep(timelock_delay_seconds)
-        self.execute_set_governance_params()
+        self.execute_scheduled_action()
 
     @property
     def public_key(self) -> str:

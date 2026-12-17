@@ -1,6 +1,6 @@
 use {
     crate::{
-        action::{Action, ActionType, DiffAction, TimeLockedAction},
+        action::{Action, DiffAction, TimeLockedAction},
         error::Error,
         governance_parameters::GovernanceParameters,
         governance_parameters_constraints::GovernanceParametersConstraints,
@@ -14,33 +14,35 @@ use {
 /// scope: admin
 #[contractclient(name = "GovernanceClient")]
 pub trait Governance {
-    /// schedule an action on the contract. The action can be applied after current timelock delay
-    /// fails if an action of same type is already pending. Is has to be cancelled first.
+    /// schedule an action on the contract.
+    /// The action can be applied after current timelock delay and before the execution window end
+    /// fails if an action is already scheduled. It has to be cancelled first.
     ///
     /// restricted to admin
     fn schedule_action(env: Env, action: Action) -> Result<(), Error>;
 
-    /// schedule a diff action on the contract. The action can be applied after current timelock delay
-    /// fails if an action of same type is already pending. Is has to be cancelled first.
+    /// schedule a differential action on the contract.
+    /// The action can be applied after current timelock delay and before the execution window end
+    /// fails if an action is already scheduled. It has to be cancelled first.
     ///
     /// restricted to admin
     fn schedule_diff_action(env: Env, diff_action: DiffAction) -> Result<(), Error>;
 
-    /// execute a scheduled action of `action_type`
+    /// execute the scheduled action
     /// fails if timelock delay is not yet elapsed, no action scheduled or scheduled action expired
     ///
     /// restricted to new admin for AdminTransfer action.
     /// Otherwise, unrestricted
-    fn execute_scheduled_action(env: Env, action_type: ActionType) -> Result<(), Error>;
+    fn execute_scheduled_action(env: Env) -> Result<(), Error>;
 
-    /// cancel a scheduled action of `action_type`
+    /// cancel the scheduled action
     /// fails if no action scheduled
     ///
     /// restricted to admin
-    fn cancel_scheduled_action(env: Env, action_type: ActionType) -> Result<(), Error>;
+    fn cancel_scheduled_action(env: Env) -> Result<(), Error>;
 
     /// scheduled action if any
-    fn get_scheduled_action(env: Env, action_type: ActionType) -> Option<TimeLockedAction>;
+    fn get_scheduled_action(env: Env) -> Option<TimeLockedAction>;
 
     /// contract parameter set (active)
     fn get_parameters(env: Env) -> Parameters;

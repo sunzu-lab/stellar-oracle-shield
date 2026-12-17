@@ -9,8 +9,8 @@ use {
         contracttype,
     },
     stellar_oracle_shield_client::{
-        Action, ActionType, DiffAction, Error, GovernanceParameters,
-        GovernanceParametersConstraints, Parameters, Status, TimeLockedAction,
+        Action, DiffAction, Error, GovernanceParameters, GovernanceParametersConstraints,
+        Parameters, Status, TimeLockedAction,
     },
 };
 
@@ -37,6 +37,8 @@ enum DataKey {
     GovernanceParameters,
     /// contract governance parameters constraints (immutable)
     GovernanceParametersConstraints,
+    /// scheduled action
+    ScheduledAction,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -141,13 +143,10 @@ impl Contract {
         parameters
     }
 
-    fn storage_schedule_action(
-        env: &Env,
-        key: &ActionType,
-        action: Action,
-    ) -> Result<TimeLockedAction, Error> {
+    fn storage_schedule_action(env: &Env, action: Action) -> Result<TimeLockedAction, Error> {
+        let key = &DataKey::ScheduledAction;
         let storage = env.storage().temporary();
-        if storage.has(&key) {
+        if storage.has(key) {
             return Err(Error::ScheduledOperationInProgress);
         }
 
@@ -167,7 +166,8 @@ impl Contract {
         Ok(timelocked_action)
     }
 
-    fn storage_unschedule_if_valid(env: &Env, key: &ActionType) -> Result<Action, Error> {
+    fn storage_unschedule_if_valid(env: &Env) -> Result<Action, Error> {
+        let key = &DataKey::ScheduledAction;
         let storage = env.storage().temporary();
         let time_locked_action: TimeLockedAction = storage.get(key).ok_or(Error::Expired)?;
 
@@ -183,7 +183,8 @@ impl Contract {
         Ok(time_locked_action.action)
     }
 
-    fn storage_unschedule(env: &Env, key: &ActionType) -> Result<Action, Error> {
+    fn storage_unschedule(env: &Env) -> Result<Action, Error> {
+        let key = &DataKey::ScheduledAction;
         let storage = env.storage().temporary();
         let time_locked_action: TimeLockedAction = storage.get(&key).ok_or(Error::Expired)?;
 
@@ -206,7 +207,7 @@ impl Contract {
             Action::AdminTransfer(_) => {}
         }
 
-        let time_locked_action = Self::storage_schedule_action(&env, &action.get_type(), action)?;
+        let time_locked_action = Self::storage_schedule_action(&env, action)?;
         let event = ActionScheduled { time_locked_action };
         event.publish(&env);
 
@@ -261,8 +262,8 @@ impl Contract {
         Self::schedule_action(env, action)
     }
 
-    fn execute_scheduled_action(env: Env, action_type: ActionType) -> Result<(), Error> {
-        let action: Action = Self::storage_unschedule_if_valid(&env, &action_type)?;
+    fn execute_scheduled_action(env: Env) -> Result<(), Error> {
+        let action: Action = Self::storage_unschedule_if_valid(&env)?;
         match action {
             Action::SetParameters(parameters) => {
                 Self::set_parameters(&env, parameters);
@@ -281,17 +282,17 @@ impl Contract {
         Ok(())
     }
 
-    fn cancel_scheduled_action(env: Env, action_type: ActionType) -> Result<(), Error> {
-        let action: Action = Self::storage_unschedule(&env, &action_type)?;
+    fn cancel_scheduled_action(env: Env) -> Result<(), Error> {
+        let action: Action = Self::storage_unschedule(&env)?;
         let event = ActionCancelled { action };
         event.publish(&env);
 
         Ok(())
     }
 
-    fn get_scheduled_action(env: Env, action_type: ActionType) -> Option<TimeLockedAction> {
+    fn get_scheduled_action(env: Env) -> Option<TimeLockedAction> {
         let storage = env.storage().temporary();
-        storage.get(&action_type)
+        storage.get(&DataKey::ScheduledAction)
     }
 
     fn set_admin(env: &Env, admin: Address) {
@@ -497,11 +498,6 @@ impl Contract {
     }
 
     fn upgrade(env: &Env, wasm_hash: BytesN<32>) -> Result<(), Error> {
-        // also remove scheduled operations signed in previous version
-        let _ = Self::cancel_scheduled_action(env.clone(), ActionType::SetParameters);
-        let _ = Self::cancel_scheduled_action(env.clone(), ActionType::SetGovernanceParameters);
-        let _ = Self::cancel_scheduled_action(env.clone(), ActionType::AdminTransfer);
-
         let executable = ContractExecutable::Wasm(wasm_hash.clone());
         env.deployer().update_current_contract(executable);
 
@@ -512,11 +508,6 @@ impl Contract {
     }
 
     fn transfer_admin(env: &Env, admin: Address) -> Result<(), Error> {
-        // also remove scheduled operations signed by previous admin
-        let _ = Self::cancel_scheduled_action(env.clone(), ActionType::SetParameters);
-        let _ = Self::cancel_scheduled_action(env.clone(), ActionType::SetGovernanceParameters);
-        let _ = Self::cancel_scheduled_action(env.clone(), ActionType::Upgrade);
-
         Self::set_admin(env, admin);
 
         Ok(())
@@ -532,8 +523,9 @@ const fn parse_version(s: &str) -> u32 {
 
 #[contractimpl]
 impl stellar_oracle_shield_client::Governance for Contract {
-    /// schedule an action on the contract. The action can be applied after current timelock delay
-    /// fails if an action of same type is already pending. Is has to be cancelled first.
+    /// schedule an action on the contract.
+    /// The action can be applied after current timelock delay and before the execution window end
+    /// fails if an action is already scheduled. It has to be cancelled first.
     ///
     /// restricted to admin
     fn schedule_action(env: Env, action: Action) -> Result<(), Error> {
@@ -542,8 +534,9 @@ impl stellar_oracle_shield_client::Governance for Contract {
         Contract::schedule_action(env, action)
     }
 
-    /// schedule a diff action on the contract. The action can be applied after current timelock delay
-    /// fails if an action of same type is already pending. Is has to be cancelled first.
+    /// schedule a differential action on the contract.
+    /// The action can be applied after current timelock delay and before the execution window end
+    /// fails if an action is already scheduled. It has to be cancelled first.
     ///
     /// restricted to admin
     fn schedule_diff_action(env: Env, diff_action: DiffAction) -> Result<(), Error> {
@@ -552,42 +545,36 @@ impl stellar_oracle_shield_client::Governance for Contract {
         Contract::schedule_diff_action(env, diff_action)
     }
 
-    /// execute a scheduled action of `action_type`
+    /// execute the scheduled action
     /// fails if timelock delay is not yet elapsed, no action scheduled or scheduled action expired
     ///
     /// restricted to new admin for AdminTransfer action.
     /// Otherwise, unrestricted
-    fn execute_scheduled_action(env: Env, action_type: ActionType) -> Result<(), Error> {
-        if action_type == ActionType::AdminTransfer {
-            // important - the execution must be triggered by new administrator
-            // to ensure the address is valid
-            let pending_action =
-                Contract::get_scheduled_action(env.clone(), action_type).ok_or(Error::Expired)?;
-            let Action::AdminTransfer(scheduled_admin) = pending_action.action else {
-                panic!("unexpected action variant")
-            };
+    fn execute_scheduled_action(env: Env) -> Result<(), Error> {
+        // important - for admin transfer, the execution must be triggered by new administrator
+        // to ensure the address is valid
+        let pending_action = Contract::get_scheduled_action(env.clone()).ok_or(Error::Expired)?;
+        if let Action::AdminTransfer(scheduled_admin) = pending_action.action {
             scheduled_admin.require_auth();
-        } // else {
-        // note - no auth required, pending parameter has already been authorized
-        //}
+        } // else no auth required, pending parameter has already been authorized
 
-        Contract::execute_scheduled_action(env, action_type)
+        Contract::execute_scheduled_action(env)
     }
 
-    /// cancel a scheduled action of `action_type`
+    /// cancel the scheduled action
     /// fails if no action scheduled
     ///
     /// restricted to admin
-    fn cancel_scheduled_action(env: Env, action_type: ActionType) -> Result<(), Error> {
+    fn cancel_scheduled_action(env: Env) -> Result<(), Error> {
         let admin = Contract::get_admin(&env)?;
         admin.require_auth();
-        Contract::cancel_scheduled_action(env, action_type)
+        Contract::cancel_scheduled_action(env)
     }
 
     /// scheduled action if any
-    fn get_scheduled_action(env: Env, action_type: ActionType) -> Option<TimeLockedAction> {
+    fn get_scheduled_action(env: Env) -> Option<TimeLockedAction> {
         // public - no auth
-        Contract::get_scheduled_action(env, action_type)
+        Contract::get_scheduled_action(env)
     }
 
     /// contract parameter set (active)

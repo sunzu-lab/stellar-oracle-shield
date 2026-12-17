@@ -21,7 +21,7 @@ fn build_multi_operator_contract_client(env: &Env) -> (ContractClient<'_>, Vec<A
 
     client.schedule_diff_action(&DiffAction::SetOperators(operators.clone()));
     client._wait_timelock();
-    client.execute_scheduled_action(&ActionType::SetParameters);
+    client.execute_scheduled_action();
 
     (ContractClient::new(env, &contract_id), operators.keys())
 }
