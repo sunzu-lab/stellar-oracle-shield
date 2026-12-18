@@ -153,11 +153,11 @@ version()               -> (u32, u32, u32)
 Administrative functions are:
 
 ```text
-schedule_action(action) -> Result<(), Error>
-schedule_diff_action(diff_action) -> Result<(), Error>
+schedule_action(action) -> Result<u32, Error>
+schedule_diff_action(diff_action) -> Result<u32, Error>
 get_scheduled_action() -> Option<TimeLockedAction>
-execute_scheduled_action() -> Result<(), Error>
-cancel_scheduled_action() -> Result<(), Error>
+execute_scheduled_action(id) -> Result<(), Error>
+cancel_scheduled_action(id) -> Result<(), Error>
 get_parameters() -> Parameters
 get_governance_params() -> GovernanceParameters
 get_governance_constraints() -> GovernanceParametersConstraints
@@ -205,14 +205,14 @@ Typical worflow:
 ./invoke testnet alice \
   schedule_diff_action --diff-action '{"SetMaxStaleness":900}'
 
-# Inspect the pending action and its execution window
+# Inspect the pending action and its execution window and note its id
 ./invoke testnet alice get_scheduled_action
 
 # Execute after the timelock
-./invoke testnet alice execute_scheduled_action
+./invoke testnet alice execute_scheduled_action --id ${id}
 
 # Alternatively, cancel the pending action
-./invoke testnet alice cancel_scheduled_action
+./invoke testnet alice cancel_scheduled_action --id ${id}
 ```
 
 ### Events
@@ -329,10 +329,10 @@ Configure the operator:
 ./invoke testnet alice \
   schedule_diff_action --diff-action '{"AddOperator":"<OPERATOR_ADDRESS>"}'
 
-# wait timelock delay and then
+# note the id, wait timelock delay and then
 
 ./invoke testnet alice \
-  execute_scheduled_action
+  execute_scheduled_action --id ${id}
 ```
 
 Optionally change the default maximum staleness:
@@ -341,10 +341,10 @@ Optionally change the default maximum staleness:
 ./invoke testnet alice \
   schedule_diff_action --diff_action '{"SetMaxStaleness":900}'
 
-# wait timelock delay and then
+# note the id, wait timelock delay and then
 
 ./invoke testnet alice \
-  execute_scheduled_action
+  execute_scheduled_action --id ${id}
 ```
 
 The value is expressed in seconds. For example, `900` excludes reports older than 15 minutes.
@@ -369,10 +369,10 @@ prepare a parameters.json file:
 ./invoke testnet alice \
   schedule_action --action "{\"SetParameters\":$(cat parameters.json)}"
 
-# wait timelock delay and then
+# note the id, wait timelock delay and then
 
 ./invoke testnet alice \
-  execute_scheduled_action
+  execute_scheduled_action --id ${id}
 ```
 
 Each operator must publish its own report for each monitored pair. Reads fail with `QuorumNotReached` until enough fresh reports agree with the median.
@@ -550,9 +550,9 @@ The upgrade must be authorized by the contract administrator.
 
 The helper uploads the newly built WASM and invokes the existing contract's `schedule_action(Upgrade)` function with the new WASM hash.
 
-Once the timelock is elapsed:
+Note the id and once the timelock is elapsed:
 ```bash
-./invoke testnet alice execute_scheduled_action
+./invoke testnet alice execute_scheduled_action --id ${id}
 ```
 
 You can query the deployed contract version with:

@@ -28,4 +28,6 @@ pub enum Error {
     ScheduledOperationInProgress = 711,
     /// invalid parameter
     InvalidParam = 712,
+    /// action mismatch
+    ScheduledOperationMismatch = 713,
 }

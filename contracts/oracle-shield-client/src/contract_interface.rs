@@ -17,29 +17,31 @@ pub trait Governance {
     /// schedule an action on the contract.
     /// The action can be applied after current timelock delay and before the execution window end
     /// fails if an action is already scheduled. It has to be cancelled first.
+    /// returns an identifier to be used to execute or cancel
     ///
     /// restricted to admin
-    fn schedule_action(env: Env, action: Action) -> Result<(), Error>;
+    fn schedule_action(env: Env, action: Action) -> Result<u32, Error>;
 
     /// schedule a differential action on the contract.
     /// The action can be applied after current timelock delay and before the execution window end
     /// fails if an action is already scheduled. It has to be cancelled first.
+    /// returns an identifier to be used to execute or cancel
     ///
     /// restricted to admin
-    fn schedule_diff_action(env: Env, diff_action: DiffAction) -> Result<(), Error>;
+    fn schedule_diff_action(env: Env, diff_action: DiffAction) -> Result<u32, Error>;
 
     /// execute the scheduled action
-    /// fails if timelock delay is not yet elapsed, no action scheduled or scheduled action expired
+    /// fails if timelock delay is not yet elapsed, no action scheduled, scheduled action expired or id mismatch
     ///
     /// restricted to new admin for AdminTransfer action.
     /// Otherwise, unrestricted
-    fn execute_scheduled_action(env: Env) -> Result<(), Error>;
+    fn execute_scheduled_action(env: Env, id: u32) -> Result<(), Error>;
 
     /// cancel the scheduled action
-    /// fails if no action scheduled
+    /// fails if no action scheduled or id mismatch
     ///
     /// restricted to admin
-    fn cancel_scheduled_action(env: Env) -> Result<(), Error>;
+    fn cancel_scheduled_action(env: Env, id: u32) -> Result<(), Error>;
 
     /// scheduled action if any
     fn get_scheduled_action(env: Env) -> Option<TimeLockedAction>;

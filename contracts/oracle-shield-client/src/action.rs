@@ -34,6 +34,7 @@ pub struct TimeLockedAction {
     pub action: Action,
     pub valid_after: u64,
     pub valid_until: u64,
+    pub id: u32,
 }
 
 /// oracle shield schedulable diff actions

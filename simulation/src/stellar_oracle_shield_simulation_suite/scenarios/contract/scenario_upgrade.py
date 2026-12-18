@@ -37,11 +37,11 @@ def run(simulator: Simulator):
         user_as_admin.schedule_upgrade(wasm_hash)
     assert error_returned.error
 
-    admin.schedule_upgrade(wasm_hash)
+    id = admin.schedule_upgrade(wasm_hash)
 
     # upgrade can't be execute before time lock delay
     with expect_contract_error() as contract_error_returned:
-        admin.execute_scheduled_action()
+        admin.execute_scheduled_action(id)
     assert (
         contract_error_returned.error == OracleShieldError.TimeLocked
     ), contract_error_returned.error
@@ -49,7 +49,7 @@ def run(simulator: Simulator):
     time.sleep(timelock_delay_seconds)
 
     # user is authorized to execute scheduled upgrade
-    user_as_admin.execute_scheduled_action()
+    user_as_admin.execute_scheduled_action(id)
 
     user = simulator.get_user()
     version = user.version()

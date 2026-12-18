@@ -14,7 +14,7 @@ fn test_add_operator() {
     assert_eq!(ret, Err(Ok(Error::UnauthorizedOperator)));
 
     let action = DiffAction::AddOperator(operator_address.clone());
-    client.schedule_diff_action(&action);
+    let id = client.schedule_diff_action(&action);
     assert_eq!(
         env.auths(),
         [contract_auth_for(
@@ -27,7 +27,7 @@ fn test_add_operator() {
     );
 
     client._wait_timelock();
-    client.execute_scheduled_action();
+    client.execute_scheduled_action(&id);
 
     let ret = client.try_set_score(&operator_address, &base, &quote, &13_u32);
     assert_eq!(ret, Ok(Ok(())));
@@ -44,15 +44,15 @@ fn test_remove_operator() {
 
     let second_operator_address = Address::generate(&env);
 
-    client.schedule_diff_action(&DiffAction::AddOperator(second_operator_address.clone()));
+    let id = client.schedule_diff_action(&DiffAction::AddOperator(second_operator_address.clone()));
     client._wait_timelock();
-    client.execute_scheduled_action();
+    client.execute_scheduled_action(&id);
 
     let ret = client.try_set_score(&operator_address, &base, &quote, &13_u32);
     assert_eq!(ret, Ok(Ok(())));
 
     let action = DiffAction::RemoveOperator(operator_address.clone());
-    client.schedule_diff_action(&action);
+    let id = client.schedule_diff_action(&action);
     assert_eq!(
         env.auths(),
         [contract_auth_for(
@@ -64,7 +64,7 @@ fn test_remove_operator() {
         )]
     );
     client._wait_timelock();
-    client.execute_scheduled_action();
+    client.execute_scheduled_action(&id);
 
     // operator_address is not removed
     let ret = client.try_set_score(&operator_address, &base, &quote, &12_u32);
@@ -86,9 +86,9 @@ fn test_set_operators() {
     let base = usdc_circle_address(&env);
     let quote = xlm_address(&env);
 
-    client.schedule_diff_action(&DiffAction::AddOperator(operator1_address.clone()));
+    let id = client.schedule_diff_action(&DiffAction::AddOperator(operator1_address.clone()));
     client._wait_timelock();
-    client.execute_scheduled_action();
+    client.execute_scheduled_action(&id);
 
     let ret = client.try_set_score(&operator1_address, &base, &quote, &12_u32);
     assert_eq!(ret, Ok(Ok(())));
@@ -106,7 +106,7 @@ fn test_set_operators() {
         ],
     );
     let action = DiffAction::SetOperators(operators);
-    client.schedule_diff_action(&action);
+    let id = client.schedule_diff_action(&action);
     assert_eq!(
         env.auths(),
         [contract_auth_for(
@@ -118,7 +118,7 @@ fn test_set_operators() {
         )]
     );
     client._wait_timelock();
-    client.execute_scheduled_action();
+    client.execute_scheduled_action(&id);
 
     let ret = client.try_set_score(&operator1_address, &base, &quote, &12_u32);
     assert_eq!(ret, Err(Ok(Error::UnauthorizedOperator)));
@@ -136,9 +136,9 @@ fn test_parameters_change_event() {
     let (client, contract_id, _, _) = build_contract_client(&env);
     let initial_parameters = client.get_parameters();
 
-    client.schedule_diff_action(&DiffAction::SetMaxStaleness(300));
+    let id = client.schedule_diff_action(&DiffAction::SetMaxStaleness(300));
     client._wait_timelock();
-    client.execute_scheduled_action();
+    client.execute_scheduled_action(&id);
     let event = env.events().all().filter_by_contract(&contract_id);
     let parameters = Parameters {
         max_staleness: 300,
@@ -163,7 +163,7 @@ fn test_admin_transfer() {
     let valid_after = env.ledger().timestamp() + governance_parameters.timelock_delay_seconds;
     let valid_until = valid_after + governance_parameters.execution_window_seconds;
 
-    client.schedule_action(&action);
+    let id = client.schedule_action(&action);
     assert_eq!(
         env.auths(),
         [contract_auth_for(
@@ -179,12 +179,13 @@ fn test_admin_transfer() {
         action: action.clone(),
         valid_after,
         valid_until,
+        id,
     };
     let action_scheduled_event = ActionScheduled { time_locked_action };
     let expected = [action_scheduled_event.to_xdr(&env, &contract_id)];
     assert_eq!(events, expected);
 
-    client.cancel_scheduled_action();
+    client.cancel_scheduled_action(&id);
     assert_eq!(
         env.auths(),
         [contract_auth_for(
@@ -192,16 +193,16 @@ fn test_admin_transfer() {
             admin_address.clone(), // the point - current admin is still admin during timelock but not new_admin
             contract_id.clone(),
             "cancel_scheduled_action",
-            ()
+            (id,)
         )]
     );
 
-    client.schedule_action(&action);
+    let id = client.schedule_action(&action);
 
     env.ledger()
         .set_timestamp(env.ledger().timestamp() + governance_parameters.timelock_delay_seconds);
 
-    client.execute_scheduled_action();
+    client.execute_scheduled_action(&id);
     assert_eq!(
         env.auths(),
         [contract_auth_for(
@@ -209,7 +210,7 @@ fn test_admin_transfer() {
             new_admin_address.clone(),
             contract_id.clone(),
             "execute_scheduled_action",
-            ()
+            (id,)
         )]
     );
     let events = env.events().all();
@@ -241,16 +242,16 @@ fn test_admin_transfer_cancellation() {
 
     let new_admin_address = Address::generate(&env);
     let action = Action::AdminTransfer(new_admin_address.clone());
-    client.schedule_action(&action);
+    let id = client.schedule_action(&action);
 
-    client.cancel_scheduled_action();
+    client.cancel_scheduled_action(&id);
     let events = env.events().all();
     let action_cancelled_event = ActionCancelled { action };
     let expected = [action_cancelled_event.to_xdr(&env, &contract_id)];
     assert_eq!(events, expected);
 
     // too late
-    let ret = client.try_execute_scheduled_action();
+    let ret = client.try_execute_scheduled_action(&id);
     assert_eq!(ret, Err(Ok(Error::Expired)));
 }
 
@@ -281,37 +282,46 @@ fn test_timelock() {
     for action in actions {
         let (client, _, _, _) = build_contract_client(&env);
 
-        client.schedule_action(&action);
+        let id = client.schedule_action(&action);
 
         // second schedule fails - ScheduledOperationInProgress
         let ret = client.try_schedule_action(&action);
         assert_eq!(ret, Err(Ok(Error::ScheduledOperationInProgress)));
 
         // cancellation
-        client.cancel_scheduled_action();
+        client.cancel_scheduled_action(&id);
 
         // execution fails - Expired
-        let ret = client.try_execute_scheduled_action();
+        let ret = client.try_execute_scheduled_action(&id);
         assert_eq!(ret, Err(Ok(Error::Expired)));
+
+        env.ledger().with_mut(|l| {
+            l.sequence_number += 1;
+        });
 
         let governance_parameters = client.get_governance_params();
         let valid_after = env.ledger().timestamp() + governance_parameters.timelock_delay_seconds;
         let valid_until = valid_after + governance_parameters.execution_window_seconds;
-        client.schedule_action(&action);
+        let old_id = id;
+        let id = client.schedule_action(&action);
 
         env.ledger().set_timestamp(valid_after - 1);
 
+        // action mismatch
+        let ret = client.try_execute_scheduled_action(&old_id);
+        assert_eq!(ret, Err(Ok(Error::ScheduledOperationMismatch)));
+
         // too soon
-        let ret = client.try_execute_scheduled_action();
+        let ret = client.try_execute_scheduled_action(&id);
         assert_eq!(ret, Err(Ok(Error::TimeLocked)));
 
         env.ledger().set_timestamp(valid_until + 1);
 
         // too late (valid_until)
-        let ret = client.try_execute_scheduled_action();
+        let ret = client.try_execute_scheduled_action(&id);
         assert_eq!(ret, Err(Ok(Error::Expired)));
 
-        client.cancel_scheduled_action();
+        client.cancel_scheduled_action(&id);
         client.schedule_action(&action);
 
         env.ledger().set_timestamp(valid_until - 1);
@@ -320,21 +330,21 @@ fn test_timelock() {
         });
 
         // too late (ttl)
-        let ret = client.try_execute_scheduled_action();
+        let ret = client.try_execute_scheduled_action(&id);
         assert_eq!(ret, Err(Ok(Error::Expired)));
 
         let governance_parameters = client.get_governance_params();
         let valid_after = env.ledger().timestamp() + governance_parameters.timelock_delay_seconds;
-        client.schedule_action(&action);
+        let id = client.schedule_action(&action);
 
         // right on time (lower bound)
         env.ledger().set_timestamp(valid_after);
 
-        let ret = client.try_execute_scheduled_action();
+        let ret = client.try_execute_scheduled_action(&id);
         if let Action::Upgrade(_) = &*action {
             // cannot technically upgrade but not Timelock nor Expired
             assert_eq!(ret, Err(Err(soroban_sdk::InvokeError::Abort)));
-            client.cancel_scheduled_action();
+            client.cancel_scheduled_action(&id);
         } else {
             assert_eq!(ret, Ok(Ok(())));
         }
@@ -343,16 +353,16 @@ fn test_timelock() {
         let governance_parameters = client.get_governance_params();
         let valid_after = env.ledger().timestamp() + governance_parameters.timelock_delay_seconds;
         let valid_until = valid_after + governance_parameters.execution_window_seconds;
-        client.schedule_action(&action);
+        let id = client.schedule_action(&action);
 
         // just in time (upper bound)
         env.ledger().set_timestamp(valid_until);
 
-        let ret = client.try_execute_scheduled_action();
+        let ret = client.try_execute_scheduled_action(&id);
         if let Action::Upgrade(_) = &*action {
             // cannot technically upgrade but not Timelock nor Expired
             assert_eq!(ret, Err(Err(soroban_sdk::InvokeError::Abort)));
-            client.cancel_scheduled_action();
+            client.cancel_scheduled_action(&id);
         } else {
             assert_eq!(ret, Ok(Ok(())));
         }
@@ -477,7 +487,7 @@ fn test_schedule_governance_parameters() {
     };
 
     let action = Action::SetGovernanceParameters(new_governance_parameters.clone());
-    client.schedule_action(&action);
+    let id = client.schedule_action(&action);
     assert_eq!(
         env.auths(),
         [contract_auth_for(
@@ -489,7 +499,7 @@ fn test_schedule_governance_parameters() {
         )]
     );
 
-    let ret = client.try_execute_scheduled_action();
+    let ret = client.try_execute_scheduled_action(&id);
     assert_eq!(ret, Err(Ok(Error::TimeLocked)));
 
     let t0 = env.ledger().timestamp();
@@ -499,13 +509,13 @@ fn test_schedule_governance_parameters() {
     env.ledger().set_timestamp(t1);
 
     // still locked after new timelock delay
-    let ret = client.try_execute_scheduled_action();
+    let ret = client.try_execute_scheduled_action(&id);
     assert_eq!(ret, Err(Ok(Error::TimeLocked)));
 
     env.ledger().set_timestamp(t2);
 
     // ok after current timelock delay
-    let ret = client.try_execute_scheduled_action();
+    let ret = client.try_execute_scheduled_action(&id);
     assert_eq!(ret, Ok(Ok(())));
 
     let events = env.events().all();
