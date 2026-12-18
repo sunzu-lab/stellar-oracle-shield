@@ -5,16 +5,9 @@ extern crate std;
 use {
     super::*,
     soroban_sdk::testutils::{
-        Address as AddressTrait, AuthorizedFunction, AuthorizedInvocation, ContractEvents, Events,
-        Ledger,
+        Address as AddressTrait, AuthorizedFunction, AuthorizedInvocation, Events, Ledger,
     },
-    soroban_sdk::{
-        Env, IntoVal, Symbol, TryFromVal, Val, Vec,
-        events::Event,
-        vec,
-        xdr::{ContractEvent, ContractEventBody, ScVal},
-    },
-    std::string::ToString,
+    soroban_sdk::{Env, IntoVal, Symbol, Val, Vec, events::Event, vec},
 };
 
 fn contract_auth_for(
@@ -60,7 +53,7 @@ fn test_default_governance_parameters() -> GovernanceParameters {
     }
 }
 
-fn test_default_governamce_parameters_constraints() -> GovernanceParametersConstraints {
+fn test_default_governance_parameters_constraints() -> GovernanceParametersConstraints {
     let min_timelock_delay_seconds = 3_u64;
     let max_timelock_delay_seconds = 12_u64;
 
@@ -74,7 +67,7 @@ fn build_contract_client(env: &Env) -> (ContractClient<'_>, Address, Address, Ad
     let admin_address = Address::generate(&env);
     let parameters = Some(test_default_parameters(env));
     let governance_parameters = Some(test_default_governance_parameters());
-    let governance_parameters_constraints = Some(test_default_governamce_parameters_constraints());
+    let governance_parameters_constraints = Some(test_default_governance_parameters_constraints());
     build_contract_client_with_parameters(
         env,
         admin_address,
@@ -207,27 +200,6 @@ impl<'a> ContractPrivateMethods for ContractClient<'a> {
     }
 }
 
-fn get_topics(env: &Env, contract_event: &ContractEvent) -> std::vec::Vec<std::string::String> {
-    let scval_to_symbol = |s: &ScVal| -> std::string::String {
-        match s {
-            ScVal::Symbol(s) => Symbol::try_from_val(env, s).unwrap().to_string(),
-            _ => std::string::String::default(),
-        }
-    };
-
-    match &contract_event.body {
-        ContractEventBody::V0(body) => body.topics.iter().map(scval_to_symbol).collect(),
-    }
-}
-
-fn get_all_topics(env: &Env, events: &ContractEvents) -> std::vec::Vec<std::string::String> {
-    events
-        .events()
-        .iter()
-        .flat_map(|e| get_topics(env, e))
-        .collect()
-}
-
 #[test]
 fn test_constructor() {
     let env = Env::default();
@@ -236,7 +208,7 @@ fn test_constructor() {
     let admin_address = Address::generate(&env);
     let parameters = Some(test_default_parameters(&env));
     let governance_parameters = Some(test_default_governance_parameters());
-    let governance_parameters_constraints = Some(test_default_governamce_parameters_constraints());
+    let governance_parameters_constraints = Some(test_default_governance_parameters_constraints());
     let constructor_args = (
         admin_address.clone(),
         parameters,
@@ -265,7 +237,7 @@ fn test_constructor_invalid_governance() {
     let admin_address = Address::generate(&env);
     let mut parameters = test_default_parameters(&env);
     let governance_parameters = Some(test_default_governance_parameters());
-    let governance_parameters_constraints = Some(test_default_governamce_parameters_constraints());
+    let governance_parameters_constraints = Some(test_default_governance_parameters_constraints());
 
     // constructor - invalid parameters
     parameters.quorum = 64_u32;

@@ -1,17 +1,14 @@
 use {
-    crate::{Error, GovernanceParametersConstraints},
+    crate::{Error, GovernanceParametersConstraints, constants},
     soroban_sdk::{Env, contracttype},
 };
 
-const ONE_MINUTE_SECONDS: u64 = 60;
-const ONE_HOUR_SECONDS: u64 = 60 * ONE_MINUTE_SECONDS;
-const ONE_DAY_SECONDS: u64 = 24 * ONE_HOUR_SECONDS;
-
-const DEFAULT_TIMELOCK_DELAY_SECONDS: u64 = 2 * ONE_DAY_SECONDS;
-const DEFAULT_EXECUTION_WINDOW_SECONDS: u64 = 2 * ONE_DAY_SECONDS;
+const DEFAULT_TIMELOCK_DELAY_SECONDS: u64 = 2 * constants::ONE_DAY_SECONDS;
+const DEFAULT_EXECUTION_WINDOW_SECONDS: u64 = 2 * constants::ONE_DAY_SECONDS;
 // don't lock yourself out
-const MIN_EXECUTION_WINDOW_SECONDS: u64 = ONE_HOUR_SECONDS;
-const LEDGER_PERIOD_SECONDS: u64 = 5;
+const MIN_EXECUTION_WINDOW_SECONDS: u64 = constants::ONE_HOUR_SECONDS;
+// currently 5 seconds but anticipating a frequency increase soon
+const LEDGER_PERIOD_MILLISECONDS: u64 = 2000;
 
 /// oracle shield governance parameters
 #[contracttype]
@@ -35,7 +32,8 @@ impl Default for GovernanceParameters {
 impl GovernanceParameters {
     /// approximation of storage ttl required to outlive timelock delay + execution window
     pub fn required_ttl(&self) -> u32 {
-        ((self.timelock_delay_seconds + self.execution_window_seconds) / LEDGER_PERIOD_SECONDS)
+        (((self.timelock_delay_seconds + self.execution_window_seconds) * 1000)
+            / LEDGER_PERIOD_MILLISECONDS)
             .try_into()
             .unwrap_or(u32::MAX)
     }
@@ -63,3 +61,6 @@ impl GovernanceParameters {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests;

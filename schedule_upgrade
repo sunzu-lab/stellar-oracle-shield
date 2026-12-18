@@ -45,6 +45,6 @@ stellar contract invoke \
         --source-account ${source_account} \
         ${network_param} \
         -- \
-        schedule_upgrade \
-        --new_wasm_hash $wasm_hash
+        schedule_action --action \
+        "{\"Upgrade\":\"${wasm_hash}\"}"
 
