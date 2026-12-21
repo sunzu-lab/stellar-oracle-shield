@@ -20,7 +20,7 @@ pub trait Governance {
     /// fails if an action is already scheduled. It has to be cancelled first.
     /// returns an identifier to be used to execute or cancel
     ///
-    /// restricted to admin
+    /// restricted to admin for operational actions and manager for management actions
     fn schedule_action(env: Env, action: Action) -> Result<u32, Error>;
 
     /// schedule a differential action on the contract.
@@ -28,7 +28,7 @@ pub trait Governance {
     /// fails if an action is already scheduled. It has to be cancelled first.
     /// returns an identifier to be used to execute or cancel
     ///
-    /// restricted to admin
+    /// restricted to admin for operational actions and manager for management actions
     fn schedule_diff_action(env: Env, diff_action: DiffAction) -> Result<u32, Error>;
 
     /// execute the scheduled action
@@ -41,8 +41,8 @@ pub trait Governance {
     /// cancel the scheduled action
     /// fails if no action scheduled or id mismatch
     ///
-    /// restricted to admin
-    fn cancel_scheduled_action(env: Env, id: u32) -> Result<(), Error>;
+    /// restricted to admin for *any* action and manager for management actions
+    fn cancel_scheduled_action(env: Env, caller: Address, id: u32) -> Result<(), Error>;
 
     /// pause the contract
     ///

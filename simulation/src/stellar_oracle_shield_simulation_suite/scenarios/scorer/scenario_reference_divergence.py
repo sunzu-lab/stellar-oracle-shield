@@ -27,8 +27,8 @@ def run(simulator: Simulator):
 
     scorer_account = simulator.get_scorer_account()
     user = simulator.get_user()
-    admin = simulator.get_admin()
-    admin.add_operator(scorer_account)
+    manager = simulator.get_manager()
+    manager.add_operator(scorer_account)
 
     # initial state
     indicator_engine = simulator.get_indicator_engine()

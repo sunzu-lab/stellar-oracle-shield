@@ -31,6 +31,12 @@ pub enum Action {
     Activate,
 }
 
+impl Action {
+    pub fn is_management(&self) -> bool {
+        matches!(self, Self::SetParameters(_))
+    }
+}
+
 /// oracle shield scheduled actions
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -78,13 +84,42 @@ pub enum DiffAction {
     ///
     /// restricted to admin
     SetExecutionWindowSeconds(u64),
+    /// governance parameters - set a manager
+    ///
+    /// restricted to admin
+    SetManager(Address),
+    /// governance parameters - remove manager
+    /// manager role falls back to admin
+    ///
+    /// restricted to admin
+    RemoveManager,
     /// governance parameters - set a warden
     ///
     /// restricted to admin
     SetWarden(Address),
     /// governance parameters - remove warden
-    /// warden role falls to admin
+    /// warden role falls back to admin
     ///
     /// restricted to admin
     RemoveWarden,
+}
+
+impl DiffAction {
+    pub fn is_management(&self) -> bool {
+        match self {
+            DiffAction::SetMaxStaleness(_) => true,
+            DiffAction::SetMaxDeviation(_) => true,
+            DiffAction::SetQuorum(_) => true,
+            DiffAction::AddOperator(_) => true,
+            DiffAction::RemoveOperator(_) => true,
+            DiffAction::SetOperators(_) => true,
+
+            DiffAction::SetTimeLockDelaySeconds(_) => false,
+            DiffAction::SetExecutionWindowSeconds(_) => false,
+            DiffAction::SetManager(_) => false,
+            DiffAction::RemoveManager => false,
+            DiffAction::SetWarden(_) => false,
+            DiffAction::RemoveWarden => false,
+        }
+    }
 }

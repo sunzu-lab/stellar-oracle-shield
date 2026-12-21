@@ -14,26 +14,41 @@ from stellar_oracle_shield_client.bindings import (
 
 
 def run(simulator: Simulator):
-    """Check if contract is working with a multisig admin account."""
-    user = simulator.get_user()
-    _ = simulator.get_operator("operator_2")
-
+    """Check if contract is working with a multisig manager account."""
     signer_b = simulator.create_funded_account()
     signer_c = simulator.create_funded_account()
+    signer_hacked = simulator.create_funded_account()
 
-    simulator.add_signer_to_admin(
+    simulator.add_signers_to_manager(
         signers=[signer_b, signer_c],
         threshold=2,
     )
 
+    # manager multisig account
+    manager = simulator.get_manager()
+
+    with pytest.raises(SendTransactionFailedError) as error_returned:
+        manager.schedule_set_max_staleness(1, [signer_b])
+
+    with pytest.raises(SendTransactionFailedError) as error_returned:
+        manager.schedule_set_max_staleness(1, [signer_b, signer_hacked])
+
+    id = manager.schedule_set_max_staleness(1, [signer_b, signer_c])
+    manager.execute_scheduled_action(id, [signer_b, signer_c])
+
+    simulator.add_signers_to_admin(
+        signers=[signer_b, signer_c],
+        threshold=2,
+    )
+
+    # admin multisig account
     admin = simulator.get_admin()
 
     with pytest.raises(SendTransactionFailedError) as error_returned:
-        admin.schedule_set_quorum(1, [signer_b])
+        admin.schedule_activation([signer_b])
 
-    signer_hacked = simulator.create_funded_account()
     with pytest.raises(SendTransactionFailedError) as error_returned:
-        admin.schedule_set_quorum(1, [signer_b, signer_hacked])
+        admin.schedule_activation([signer_b, signer_hacked])
 
-    id = admin.schedule_set_quorum(1, [signer_b, signer_c])
+    id = admin.schedule_activation([signer_b, signer_c])
     admin.execute_scheduled_action(id, [signer_b, signer_c])

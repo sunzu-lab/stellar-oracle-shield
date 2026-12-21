@@ -4,9 +4,12 @@ from .helpers import derive_contract_id
 
 from stellar_sdk import Keypair
 
-DEPLOYER_ACCOUNT_MNEMONIC = (
-    "three lemon call version fortune shrug tilt afraid fame congress repeat filter"
-)
+import hashlib
+
+
+def deterministic_keypair(name: str) -> Keypair:
+    seed = hashlib.sha256(f"local-tests:{name}".encode()).digest()
+    return Keypair.from_raw_ed25519_seed(seed)
 
 
 class DeterministicSimulator(Simulator):
@@ -21,7 +24,13 @@ class DeterministicSimulator(Simulator):
 
         # fixed deployer and fixed salt will lead to deterministic contract address
         self.admin_account = super().create_funded_account(
-            keypair=Keypair.from_mnemonic_phrase(DEPLOYER_ACCOUNT_MNEMONIC)
+            keypair=deterministic_keypair("deployer")
+        )
+        self.manager_account = super().create_funded_account(
+            keypair=deterministic_keypair("manager")
+        )
+        self.warden_account = super().create_funded_account(
+            keypair=deterministic_keypair("warden")
         )
         self.deployment_salt = bytes.fromhex("01" * 32)
 

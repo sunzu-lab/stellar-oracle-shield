@@ -15,7 +15,7 @@ def run(simulator: Simulator):
     """Check scores are dismissed when too old."""
     operator = simulator.get_operator("main_operator")
     user = simulator.get_user()
-    admin = simulator.get_admin()
+    manager = simulator.get_manager()
 
     operator.set_score(DEFAULT_BASE, DEFAULT_QUOTE, 12)
     score = user.get_score(DEFAULT_BASE, DEFAULT_QUOTE)
@@ -24,7 +24,7 @@ def run(simulator: Simulator):
     assert status == OracleShieldStatusKind.Unsafe, status
 
     # tighten staleness acceptability
-    admin.set_max_staleness(1)
+    manager.set_max_staleness(1)
     simulator.wait_for_ledgers(1)  # assuming ledger schedule > 1s
 
     # stale score
@@ -37,7 +37,7 @@ def run(simulator: Simulator):
     assert error_returned.error == OracleShieldError.StaleInput, error_returned.error
 
     # loosen staleness acceptability
-    admin.set_max_staleness(86400)
+    manager.set_max_staleness(86400)
 
     # back to acceptable
     score = user.get_score(DEFAULT_BASE, DEFAULT_QUOTE)

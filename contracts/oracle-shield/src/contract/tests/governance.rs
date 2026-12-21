@@ -6,12 +6,12 @@ fn test_add_operator() {
     env.mock_all_auths();
 
     let operator_address = Address::generate(&env);
-    let (client, contract_id, _, admin_address) = build_contract_client(&env);
+    let (client, contract_id, _, _) = build_contract_client(&env);
     let base = usdc_circle_address(&env);
     let quote = xlm_address(&env);
 
     let ret = client.try_set_score(&operator_address, &base, &quote, &12_u32);
-    assert_eq!(ret, Err(Ok(Error::UnauthorizedOperator)));
+    assert_eq!(ret, Err(Ok(Error::Unauthorized)));
 
     let action = DiffAction::AddOperator(operator_address.clone());
     let id = client.schedule_diff_action(&action);
@@ -19,7 +19,7 @@ fn test_add_operator() {
         env.auths(),
         [contract_auth_for(
             &env,
-            admin_address.clone(),
+            client.get_governance_params().manager.unwrap(),
             contract_id.clone(),
             "schedule_diff_action",
             (action,)
@@ -38,7 +38,7 @@ fn test_remove_operator() {
     let env = Env::default();
     env.mock_all_auths();
 
-    let (client, contract_id, operator_address, admin_address) = build_contract_client(&env);
+    let (client, contract_id, operator_address, _) = build_contract_client(&env);
     let base = usdc_circle_address(&env);
     let quote = xlm_address(&env);
 
@@ -57,7 +57,7 @@ fn test_remove_operator() {
         env.auths(),
         [contract_auth_for(
             &env,
-            admin_address.clone(),
+            client.get_governance_params().manager.unwrap(),
             contract_id.clone(),
             "schedule_diff_action",
             (action,)
@@ -68,7 +68,7 @@ fn test_remove_operator() {
 
     // operator_address is not removed
     let ret = client.try_set_score(&operator_address, &base, &quote, &12_u32);
-    assert_eq!(ret, Err(Ok(Error::UnauthorizedOperator)));
+    assert_eq!(ret, Err(Ok(Error::Unauthorized)));
 
     // number of operators gets below quorum
     let ret = client.try_schedule_diff_action(&DiffAction::RemoveOperator(second_operator_address));
@@ -82,7 +82,7 @@ fn test_set_operators() {
 
     let operator2_address = Address::generate(&env);
     let operator3_address = Address::generate(&env);
-    let (client, contract_id, operator1_address, admin_address) = build_contract_client(&env);
+    let (client, contract_id, operator1_address, _) = build_contract_client(&env);
     let base = usdc_circle_address(&env);
     let quote = xlm_address(&env);
 
@@ -93,9 +93,9 @@ fn test_set_operators() {
     let ret = client.try_set_score(&operator1_address, &base, &quote, &12_u32);
     assert_eq!(ret, Ok(Ok(())));
     let ret = client.try_set_score(&operator2_address, &base, &quote, &13_u32);
-    assert_eq!(ret, Err(Ok(Error::UnauthorizedOperator)));
+    assert_eq!(ret, Err(Ok(Error::Unauthorized)));
     let ret = client.try_set_score(&operator3_address, &base, &quote, &13_u32);
-    assert_eq!(ret, Err(Ok(Error::UnauthorizedOperator)));
+    assert_eq!(ret, Err(Ok(Error::Unauthorized)));
 
     let operators = Map::from_array(
         &env,
@@ -111,7 +111,7 @@ fn test_set_operators() {
         env.auths(),
         [contract_auth_for(
             &env,
-            admin_address.clone(),
+            client.get_governance_params().manager.unwrap(),
             contract_id.clone(),
             "schedule_diff_action",
             (action,)
@@ -121,7 +121,7 @@ fn test_set_operators() {
     client.execute_scheduled_action(&id);
 
     let ret = client.try_set_score(&operator1_address, &base, &quote, &12_u32);
-    assert_eq!(ret, Err(Ok(Error::UnauthorizedOperator)));
+    assert_eq!(ret, Err(Ok(Error::Unauthorized)));
     let ret = client.try_set_score(&operator2_address, &base, &quote, &13_u32);
     assert_eq!(ret, Ok(Ok(())));
     let ret = client.try_set_score(&operator3_address, &base, &quote, &13_u32);
@@ -156,7 +156,6 @@ fn test_admin_transfer() {
 
     let (client, contract_id, _, admin_address) = build_contract_client(&env);
     let governance_parameters = client.get_governance_params();
-    let another_operator = Address::generate(&env);
 
     let new_admin_address = Address::generate(&env);
     let action = Action::AdminTransfer(new_admin_address.clone());
@@ -185,7 +184,7 @@ fn test_admin_transfer() {
     let expected = [action_scheduled_event.to_xdr(&env, &contract_id)];
     assert_eq!(events, expected);
 
-    client.cancel_scheduled_action(&id);
+    client.cancel_scheduled_action(&admin_address, &id);
     assert_eq!(
         env.auths(),
         [contract_auth_for(
@@ -193,7 +192,7 @@ fn test_admin_transfer() {
             admin_address.clone(), // the point - current admin is still admin during timelock but not new_admin
             contract_id.clone(),
             "cancel_scheduled_action",
-            (id,)
+            (admin_address.clone(), id,)
         )]
     );
 
@@ -216,7 +215,7 @@ fn test_admin_transfer() {
     let expected = [admin_transfered_event.to_xdr(&env, &contract_id)];
     assert_eq!(events, expected);
 
-    let action = DiffAction::AddOperator(another_operator.clone());
+    let action = DiffAction::SetTimeLockDelaySeconds(5);
     client.schedule_diff_action(&action);
     assert_eq!(
         env.auths(),
@@ -235,13 +234,13 @@ fn test_admin_transfer_cancellation() {
     let env = Env::default();
     env.mock_all_auths();
 
-    let (client, contract_id, _, _) = build_contract_client(&env);
+    let (client, contract_id, _, admin_address) = build_contract_client(&env);
 
     let new_admin_address = Address::generate(&env);
     let action = Action::AdminTransfer(new_admin_address.clone());
     let id = client.schedule_action(&action);
 
-    client.cancel_scheduled_action(&id);
+    client.cancel_scheduled_action(&admin_address, &id);
     let events = env.events().all();
     let action_cancelled_event = ActionCancelled { action };
     let expected = [action_cancelled_event.to_xdr(&env, &contract_id)];
@@ -277,7 +276,7 @@ fn test_timelock() {
     ];
 
     for action in actions {
-        let (client, _, _, _) = build_contract_client(&env);
+        let (client, _, _, admin_address) = build_contract_client(&env);
 
         let id = client.schedule_action(&action);
 
@@ -286,7 +285,7 @@ fn test_timelock() {
         assert_eq!(ret, Err(Ok(Error::ScheduledOperationInProgress)));
 
         // cancellation
-        client.cancel_scheduled_action(&id);
+        client.cancel_scheduled_action(&admin_address, &id);
 
         // execution fails - Expired
         let ret = client.try_execute_scheduled_action(&id);
@@ -318,7 +317,7 @@ fn test_timelock() {
         let ret = client.try_execute_scheduled_action(&id);
         assert_eq!(ret, Err(Ok(Error::Expired)));
 
-        client.cancel_scheduled_action(&id);
+        client.cancel_scheduled_action(&admin_address, &id);
         client.schedule_action(&action);
 
         env.ledger().set_timestamp(valid_until - 1);
@@ -341,7 +340,7 @@ fn test_timelock() {
         if let Action::Upgrade(_) = &*action {
             // cannot technically upgrade but not Timelock nor Expired
             assert_eq!(ret, Err(Err(soroban_sdk::InvokeError::Abort)));
-            client.cancel_scheduled_action(&id);
+            client.cancel_scheduled_action(&admin_address, &id);
         } else {
             assert_eq!(ret, Ok(Ok(())));
         }
@@ -359,7 +358,7 @@ fn test_timelock() {
         if let Action::Upgrade(_) = &*action {
             // cannot technically upgrade but not Timelock nor Expired
             assert_eq!(ret, Err(Err(soroban_sdk::InvokeError::Abort)));
-            client.cancel_scheduled_action(&id);
+            client.cancel_scheduled_action(&admin_address, &id);
         } else {
             assert_eq!(ret, Ok(Ok(())));
         }
@@ -461,6 +460,7 @@ fn test_schedule_governance_parameters() {
     let new_governance_parameters = GovernanceParameters {
         timelock_delay_seconds: governance_parameters_constraints.min_timelock_delay_seconds - 1,
         execution_window_seconds: 86_400,
+        manager: None,
         warden: None,
     };
 
@@ -472,6 +472,7 @@ fn test_schedule_governance_parameters() {
     let new_governance_parameters = GovernanceParameters {
         timelock_delay_seconds: governance_parameters_constraints.max_timelock_delay_seconds + 1,
         execution_window_seconds: 86_400,
+        manager: None,
         warden: None,
     };
 
@@ -483,6 +484,7 @@ fn test_schedule_governance_parameters() {
     let new_governance_parameters = GovernanceParameters {
         timelock_delay_seconds: governance_parameters_constraints.min_timelock_delay_seconds,
         execution_window_seconds: 86_400,
+        manager: Some(admin_address.clone()),
         warden: Some(admin_address.clone()),
     };
 
@@ -533,7 +535,7 @@ fn test_pause_resume() {
     let env = Env::default();
     env.mock_all_auths();
 
-    let (client, contract_id, _, _) = build_contract_client_with_warden(&env);
+    let (client, contract_id, _, _) = build_contract_client(&env);
     let governance_parameters = client.get_governance_params();
 
     assert_eq!(client.contract_status(), ContractStatus::Active);
@@ -567,51 +569,69 @@ fn test_warden() {
     let env = Env::default();
     env.mock_all_auths();
 
-    let (client, contract_id, _, admin) = build_contract_client(&env);
+    let (client, _, _, admin) = build_contract_client(&env);
+    let warden = client.get_governance_params().warden.unwrap();
 
     client.pause();
-    assert_eq!(
-        env.auths(),
-        [contract_auth_for(
-            &env,
-            admin.clone(),
-            contract_id.clone(),
-            "pause",
-            ()
-        )]
-    );
+    assert!(contract_call_authorized_by(&env, &warden));
 
-    let warden = Address::generate(&env);
-    let id = client.schedule_diff_action(&DiffAction::SetWarden(warden.clone()));
+    let new_warden = Address::generate(&env);
+    let id = client.schedule_diff_action(&DiffAction::SetWarden(new_warden.clone()));
     client._wait_timelock();
     client.execute_scheduled_action(&id);
 
     client.pause();
-    assert_eq!(
-        env.auths(),
-        [contract_auth_for(
-            &env,
-            warden.clone(),
-            contract_id.clone(),
-            "pause",
-            ()
-        )]
-    );
+    assert!(contract_call_authorized_by(&env, &new_warden));
 
-    client._wait_timelock();
+    // remove warden, fallback to admin
     let id = client.schedule_diff_action(&DiffAction::RemoveWarden);
     client._wait_timelock();
     client.execute_scheduled_action(&id);
 
     client.pause();
-    assert_eq!(
-        env.auths(),
-        [contract_auth_for(
-            &env,
-            admin.clone(),
-            contract_id.clone(),
-            "pause",
-            ()
-        )]
-    );
+    assert!(contract_call_authorized_by(&env, &admin));
+}
+
+#[test]
+fn test_manager() {
+    let env = Env::default();
+    env.mock_all_auths();
+
+    let (client, _, _, admin) = build_contract_client(&env);
+    let manager = client.get_governance_params().manager.unwrap();
+
+    // manager can ...
+    // ... set parameters
+    let id = client.schedule_diff_action(&DiffAction::SetMaxStaleness(300));
+    assert!(contract_call_authorized_by(&env, &manager));
+    // ... cancel set parameters
+    client.cancel_scheduled_action(&manager, &id);
+    assert!(contract_call_authorized_by(&env, &manager));
+    // ... set parameters
+    let id = client.schedule_diff_action(&DiffAction::SetMaxStaleness(300));
+    assert!(contract_call_authorized_by(&env, &manager));
+
+    // admin still can ...
+    // ... cancel set parameters
+    client.cancel_scheduled_action(&admin, &id);
+    assert!(contract_call_authorized_by(&env, &admin));
+
+    // change manager
+    let new_manager = Address::generate(&env);
+    let id = client.schedule_diff_action(&DiffAction::SetManager(new_manager.clone()));
+    client._wait_timelock();
+    client.execute_scheduled_action(&id);
+
+    let id = client.schedule_diff_action(&DiffAction::SetMaxStaleness(300));
+    assert!(contract_call_authorized_by(&env, &new_manager));
+    client.cancel_scheduled_action(&new_manager, &id);
+
+    // remove manager, fallback to admin
+    let id = client.schedule_diff_action(&DiffAction::RemoveManager);
+    client._wait_timelock();
+    client.execute_scheduled_action(&id);
+
+    let id = client.schedule_diff_action(&DiffAction::SetMaxStaleness(300));
+    assert!(contract_call_authorized_by(&env, &admin));
+    client.cancel_scheduled_action(&admin, &id);
 }

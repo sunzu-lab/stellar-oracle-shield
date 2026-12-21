@@ -5,7 +5,7 @@ fn test_get_score() {
     let env = Env::default();
     env.mock_all_auths();
 
-    let (client, _, operator_address, _) = build_contract_client_with_warden(&env);
+    let (client, _, operator_address, _) = build_contract_client(&env);
 
     let base = usdc_circle_address(&env);
     let quote = xlm_address(&env);
@@ -38,7 +38,7 @@ fn test_get_status() {
     let env = Env::default();
     env.mock_all_auths();
 
-    let (client, _, operator_address, _) = build_contract_client_with_warden(&env);
+    let (client, _, operator_address, _) = build_contract_client(&env);
 
     let base = usdc_circle_address(&env);
     let quote = xlm_address(&env);
@@ -84,7 +84,7 @@ fn test_get_contract_status() {
     let env = Env::default();
     env.mock_all_auths();
 
-    let (client, _, _, _) = build_contract_client_with_warden(&env);
+    let (client, _, _, _) = build_contract_client(&env);
 
     assert_eq!(client.contract_status(), ContractStatus::Active);
 

@@ -14,15 +14,13 @@ def run(simulator: Simulator):
     """Check unauthorized operator submissions are rejected."""
     operator = simulator.get_operator("main_operator", register=False)
     user = simulator.get_user()
-    admin = simulator.get_admin()
+    manager = simulator.get_manager()
 
     with expect_contract_error() as error_returned:
         operator.set_score(DEFAULT_BASE, DEFAULT_QUOTE, 0)
-    assert (
-        error_returned.error == OracleShieldError.UnauthorizedOperator
-    ), error_returned.error
+    assert error_returned.error == OracleShieldError.Unauthorized, error_returned.error
 
-    admin.add_operator(operator)
+    manager.add_operator(operator)
 
     operator.set_score(DEFAULT_BASE, DEFAULT_QUOTE, 0)
     score = user.get_score(DEFAULT_BASE, DEFAULT_QUOTE)

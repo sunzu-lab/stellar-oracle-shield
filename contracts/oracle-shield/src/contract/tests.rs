@@ -10,6 +10,7 @@ use {
     soroban_sdk::{Env, IntoVal, Symbol, Val, Vec, events::Event, vec},
 };
 
+// exhaustive check
 fn contract_auth_for(
     env: &Env,
     address: Address,
@@ -30,6 +31,16 @@ fn contract_auth_for(
     )
 }
 
+// basic check
+fn contract_call_authorized_by(env: &Env, address: &Address) -> bool {
+    for auth in env.auths() {
+        if &auth.0 == address {
+            return true;
+        }
+    }
+    return false;
+}
+
 fn test_default_parameters(env: &Env) -> Parameters {
     let operator_address = Address::generate(&env);
     let max_staleness = 60_u64;
@@ -44,13 +55,16 @@ fn test_default_parameters(env: &Env) -> Parameters {
     }
 }
 
-fn test_default_governance_parameters() -> GovernanceParameters {
+fn test_default_governance_parameters(env: &Env) -> GovernanceParameters {
     let timelock_delay_seconds = 6_u64;
     let execution_window_seconds = 86_400_u64;
+    let manager = Some(Address::generate(env));
+    let warden = Some(Address::generate(env));
     GovernanceParameters {
         timelock_delay_seconds,
         execution_window_seconds,
-        warden: None,
+        manager,
+        warden,
     }
 }
 
@@ -67,25 +81,7 @@ fn test_default_governance_parameters_constraints() -> GovernanceParametersConst
 fn build_contract_client(env: &Env) -> (ContractClient<'_>, Address, Address, Address) {
     let admin_address = Address::generate(&env);
     let parameters = Some(test_default_parameters(env));
-    let governance_parameters = Some(test_default_governance_parameters());
-    let governance_parameters_constraints = Some(test_default_governance_parameters_constraints());
-    build_contract_client_with_parameters(
-        env,
-        admin_address,
-        parameters,
-        governance_parameters,
-        governance_parameters_constraints,
-    )
-}
-
-fn build_contract_client_with_warden(env: &Env) -> (ContractClient<'_>, Address, Address, Address) {
-    let admin_address = Address::generate(&env);
-    let parameters = Some(test_default_parameters(env));
-    let mut governance_parameters = Some(test_default_governance_parameters());
-    governance_parameters
-        .as_mut()
-        .map(|e| e.warden = Some(admin_address.clone()));
-
+    let governance_parameters = Some(test_default_governance_parameters(env));
     let governance_parameters_constraints = Some(test_default_governance_parameters_constraints());
     build_contract_client_with_parameters(
         env,
@@ -226,7 +222,7 @@ fn test_constructor() {
 
     let admin_address = Address::generate(&env);
     let parameters = Some(test_default_parameters(&env));
-    let governance_parameters = Some(test_default_governance_parameters());
+    let governance_parameters = Some(test_default_governance_parameters(&env));
     let governance_parameters_constraints = Some(test_default_governance_parameters_constraints());
     let constructor_args = (
         admin_address.clone(),
@@ -255,7 +251,7 @@ fn test_constructor_invalid_governance() {
 
     let admin_address = Address::generate(&env);
     let mut parameters = test_default_parameters(&env);
-    let governance_parameters = Some(test_default_governance_parameters());
+    let governance_parameters = Some(test_default_governance_parameters(&env));
     let governance_parameters_constraints = Some(test_default_governance_parameters_constraints());
 
     // constructor - invalid parameters
@@ -294,6 +290,7 @@ fn test_constructor_invalid_parameters() {
     let governance_parameters = Some(GovernanceParameters {
         timelock_delay_seconds,
         execution_window_seconds,
+        manager: None,
         warden: None,
     });
 
@@ -314,7 +311,7 @@ fn test_constructor_invalid_governance_constraints() {
 
     let admin_address = Address::generate(&env);
     let parameters = Some(test_default_parameters(&env));
-    let governance_parameters = Some(test_default_governance_parameters());
+    let governance_parameters = Some(test_default_governance_parameters(&env));
 
     // constructor - invalid range
     let min_timelock_delay_seconds = 64_u64;
