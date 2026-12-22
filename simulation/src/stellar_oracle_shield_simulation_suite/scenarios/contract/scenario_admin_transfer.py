@@ -18,20 +18,22 @@ def run(simulator: Simulator):
 
     timelock_delay_seconds = admin.activate_timelock()
 
-    id = admin.schedule_set_max_staleness(1)
+    id = admin.schedule_activation()
     admin.cancel_scheduled_action(id)
     with expect_needs_more_signatures() as error_returned:
-        new_admin.schedule_set_max_staleness(2)
+        new_admin.schedule_activation()
     assert error_returned.error
 
     id = admin.transfer_admin(new_admin)
     # no change during timelock period
     # new admin not yet admin
     # admin still admin
-    with expect_needs_more_signatures() as error_returned:
+    with expect_contract_error() as contract_error_returned:
         new_admin.cancel_scheduled_action(id)
+    assert (
+        contract_error_returned.error == OracleShieldError.Unauthorized
+    ), contract_error_returned.error
     admin.cancel_scheduled_action(id)
-    assert error_returned.error
 
     id = admin.transfer_admin(new_admin)
     with expect_contract_error() as contract_error_returned:
@@ -47,8 +49,8 @@ def run(simulator: Simulator):
     assert contract_error_returned.error == None, error_returned.error
 
     # switched
-    id = new_admin.schedule_set_max_staleness(1)
+    id = new_admin.schedule_activation()
     new_admin.cancel_scheduled_action(id)
     with expect_needs_more_signatures() as error_returned:
-        admin.schedule_set_max_staleness(2)
+        admin.schedule_activation()
     assert error_returned.error

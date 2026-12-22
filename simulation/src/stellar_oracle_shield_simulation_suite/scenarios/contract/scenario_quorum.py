@@ -17,17 +17,17 @@ def run(simulator: Simulator):
     operator_2 = simulator.get_operator("operator_2")
     operator_3 = simulator.get_operator("operator_3")
     user = simulator.get_user()
-    admin = simulator.get_admin()
+    manager = simulator.get_manager()
 
     # initial loose quorum setup (1/1:1)
-    admin.set_quorum(1)
+    manager.set_quorum(1)
 
     operator_1.set_score(DEFAULT_BASE, DEFAULT_QUOTE, 72)
     status = user.get_status(DEFAULT_BASE, DEFAULT_QUOTE)
     assert status == OracleShieldStatusKind.Healthy, status
 
     # tighten quorum (1/1:2)
-    admin.set_quorum(2)
+    manager.set_quorum(2)
 
     with expect_contract_error() as error_returned:
         status = user.get_status(DEFAULT_BASE, DEFAULT_QUOTE)
@@ -78,7 +78,7 @@ def run(simulator: Simulator):
     assert score == 70, score
 
     # stale scores are excluded from quorum (0/3:2)
-    admin.set_max_staleness(1)
+    manager.set_max_staleness(1)
     simulator.wait_for_ledgers(1)  # assuming ledger schedule > 1s
 
     with expect_contract_error() as error_returned:

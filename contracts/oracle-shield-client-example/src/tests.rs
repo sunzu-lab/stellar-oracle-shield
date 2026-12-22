@@ -45,6 +45,7 @@ fn shield_contract(
     let governance_parameters = stellar_oracle_shield_client::GovernanceParameters {
         timelock_delay_seconds,
         execution_window_seconds,
+        manager: None,
         warden: None,
     };
     let governance_parameters = Some(governance_parameters);

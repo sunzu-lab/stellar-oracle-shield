@@ -10,7 +10,7 @@ address = "0.0.0.0:8696"
 
 [publisher]
 # deterministic simulator contract address
-contract = "CCOTKT6O2UN7O4MTSTVSSJ5SU2AHIFIYLPCXK7Q236I3TLGP7AEGIGOS"
+contract = "CCS63VRTDQQ3FPL3APJYJQWO27TREO5LDXFRKN3WV6NLFE6LTMGPIXNM"
 server = "http://stellar-local:8000/soroban/rpc"
 network = "Standalone Network ; February 2017"
 max_fee = 50000

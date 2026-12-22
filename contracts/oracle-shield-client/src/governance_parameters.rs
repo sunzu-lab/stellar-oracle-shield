@@ -18,7 +18,9 @@ pub struct GovernanceParameters {
     pub timelock_delay_seconds: u64,
     /// time a scheduled operation is valid *after* time lock period
     pub execution_window_seconds: u64,
-    /// warden address
+    /// manager address - default to admin if unset
+    pub manager: Option<Address>,
+    /// warden address - default to admin if unset
     pub warden: Option<Address>,
 }
 
@@ -27,6 +29,7 @@ impl Default for GovernanceParameters {
         Self {
             timelock_delay_seconds: DEFAULT_TIMELOCK_DELAY_SECONDS,
             execution_window_seconds: DEFAULT_EXECUTION_WINDOW_SECONDS,
+            manager: None,
             warden: None,
         }
     }

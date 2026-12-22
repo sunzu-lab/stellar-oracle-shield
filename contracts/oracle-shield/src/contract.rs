@@ -6,7 +6,7 @@ use {
     events::*,
     soroban_sdk::{
         Address, BytesN, ContractExecutable, Env, Map, Vec, contract, contractimpl, contractmeta,
-        contracttype,
+        contracttype, panic_with_error,
     },
     stellar_oracle_shield_client::{
         Action, ContractStatus, DiffAction, Error, GovernanceParameters,
@@ -287,6 +287,16 @@ impl Contract {
                 governance_parameters.execution_window_seconds = execution_window_seconds;
                 Action::SetGovernanceParameters(governance_parameters)
             }
+            DiffAction::SetManager(manager) => {
+                let mut governance_parameters = Self::get_governance_params(&env);
+                governance_parameters.manager = Some(manager);
+                Action::SetGovernanceParameters(governance_parameters)
+            }
+            DiffAction::RemoveManager => {
+                let mut governance_parameters = Self::get_governance_params(&env);
+                governance_parameters.manager = None;
+                Action::SetGovernanceParameters(governance_parameters)
+            }
             DiffAction::SetWarden(warden) => {
                 let mut governance_parameters = Self::get_governance_params(&env);
                 governance_parameters.warden = Some(warden);
@@ -352,6 +362,22 @@ impl Contract {
             .ok_or(Error::MissingAdmin)
     }
 
+    fn get_manager(env: &Env) -> Result<Address, Error> {
+        Self::get_governance_params(env)
+            .manager
+            .map_or_else(|| Self::get_admin(env), Ok)
+    }
+
+    fn get_warden(env: &Env) -> Result<Address, Error> {
+        Self::get_governance_params(env)
+            .warden
+            .map_or_else(|| Self::get_admin(env), Ok)
+    }
+
+    fn get_operators(env: &Env) -> Map<Address, ()> {
+        Self::get_parameters(env).operators
+    }
+
     fn set_contract_status(env: &Env, contract_status: ContractStatus) {
         env.storage()
             .instance()
@@ -366,21 +392,9 @@ impl Contract {
             .unwrap_or(ContractStatus::Active)
     }
 
-    fn get_warden(env: &Env) -> Result<Address, Error> {
-        Self::get_governance_params(env)
-            .warden
-            .map_or_else(|| Self::get_admin(env), Ok)
-    }
-
-    fn get_operators(env: &Env) -> Map<Address, ()> {
-        Self::get_parameters(env).operators
-    }
-
-    fn require_contract_active(env: &Env) -> Result<(), Error> {
+    fn require_contract_active(env: &Env) {
         if Self::get_contract_status(env) == ContractStatus::Paused {
-            Err(Error::ContractPaused)
-        } else {
-            Ok(())
+            panic_with_error!(env, Error::ContractPaused);
         }
     }
 
@@ -397,14 +411,12 @@ impl Contract {
         Ok(())
     }
 
-    fn require_operator_auth(env: &Env, operator: &Address) -> Result<(), Error> {
+    fn require_operator_auth(env: &Env, operator: &Address) {
         let parameters = Self::get_parameters(env);
         if !parameters.operators.contains_key(operator.clone()) {
-            return Err(Error::UnauthorizedOperator);
+            panic_with_error!(env, Error::Unauthorized);
         }
         operator.require_auth();
-
-        Ok(())
     }
 
     fn set_governance_parameters(env: &Env, parameters: GovernanceParameters) {
@@ -612,10 +624,14 @@ impl stellar_oracle_shield_client::Governance for Contract {
     /// fails if an action is already scheduled. It has to be cancelled first.
     /// returns an identifier to be used to execute or cancel
     ///
-    /// restricted to admin
+    /// restricted to admin for operational actions and manager for management actions
     fn schedule_action(env: Env, action: Action) -> Result<u32, Error> {
-        let admin = Contract::get_admin(&env)?;
-        admin.require_auth();
+        let responsible = if action.is_management() {
+            Contract::get_manager(&env)?
+        } else {
+            Contract::get_admin(&env)?
+        };
+        responsible.require_auth();
         Contract::schedule_action(env, action)
     }
 
@@ -624,10 +640,14 @@ impl stellar_oracle_shield_client::Governance for Contract {
     /// fails if an action is already scheduled. It has to be cancelled first.
     /// returns an identifier to be used to execute or cancel
     ///
-    /// restricted to admin
+    /// restricted to admin for operational actions and manager for management actions
     fn schedule_diff_action(env: Env, diff_action: DiffAction) -> Result<u32, Error> {
-        let admin = Contract::get_admin(&env)?;
-        admin.require_auth();
+        let responsible = if diff_action.is_management() {
+            Contract::get_manager(&env)?
+        } else {
+            Contract::get_admin(&env)?
+        };
+        responsible.require_auth();
         Contract::schedule_diff_action(env, diff_action)
     }
 
@@ -650,10 +670,24 @@ impl stellar_oracle_shield_client::Governance for Contract {
     /// cancel the scheduled action
     /// fails if no action scheduled or id mismatch
     ///
-    /// restricted to admin
-    fn cancel_scheduled_action(env: Env, id: u32) -> Result<(), Error> {
-        let admin = Contract::get_admin(&env)?;
-        admin.require_auth();
+    /// restricted to admin for *any* actions and manager for management actions
+    fn cancel_scheduled_action(env: Env, caller: Address, id: u32) -> Result<(), Error> {
+        caller.require_auth();
+        let pending_action = Contract::get_scheduled_action(&env).ok_or(Error::Expired)?;
+        if pending_action.action.is_management() {
+            let manager = Contract::get_manager(&env)?;
+            let admin = Contract::get_admin(&env)?;
+
+            if caller != manager && caller != admin {
+                panic_with_error!(env, Error::Unauthorized);
+            }
+        } else {
+            let admin = Contract::get_admin(&env)?;
+
+            if caller != admin {
+                panic_with_error!(env, Error::Unauthorized);
+            }
+        };
         Contract::cancel_scheduled_action(env, id)
     }
 
@@ -707,8 +741,8 @@ impl stellar_oracle_shield_client::Scoring for Contract {
         quote: Address,
         score: u32,
     ) -> Result<(), Error> {
-        Contract::require_contract_active(&env)?;
-        Contract::require_operator_auth(&env, &operator)?;
+        Contract::require_contract_active(&env);
+        Contract::require_operator_auth(&env, &operator);
         Contract::set_score(&env, operator, base, quote, score)
     }
 
@@ -725,8 +759,8 @@ impl stellar_oracle_shield_client::Scoring for Contract {
         operator: Address,
         scores: Vec<(Address, Address, u32)>,
     ) -> Result<(), Error> {
-        Contract::require_contract_active(&env)?;
-        Contract::require_operator_auth(&env, &operator)?;
+        Contract::require_contract_active(&env);
+        Contract::require_operator_auth(&env, &operator);
         Contract::set_scores(env, operator, scores)
     }
 
@@ -744,8 +778,8 @@ impl stellar_oracle_shield_client::Scoring for Contract {
         quote: Address,
         score: u32,
     ) -> Result<(), Error> {
-        Contract::require_contract_active(&env)?;
-        Contract::require_operator_auth(&env, &operator)?;
+        Contract::require_contract_active(&env);
+        Contract::require_operator_auth(&env, &operator);
         Contract::set_score(&env, operator, base, quote, score)
     }
 }
@@ -762,7 +796,7 @@ impl stellar_oracle_shield_client::Contract for Contract {
     /// - no fresh operator reports remain
     /// - median status consensus is below quorum
     fn get_score(env: Env, base: Address, quote: Address) -> Result<u32, Error> {
-        Contract::require_contract_active(&env)?;
+        Contract::require_contract_active(&env);
         Contract::get_score(env, base, quote)
     }
 
@@ -776,7 +810,7 @@ impl stellar_oracle_shield_client::Contract for Contract {
     /// - no fresh operator reports remain
     /// - median status consensus is below quorum
     fn get_status(env: Env, base: Address, quote: Address) -> Result<Status, Error> {
-        Contract::require_contract_active(&env)?;
+        Contract::require_contract_active(&env);
         Contract::get_status(env, base, quote)
     }
 

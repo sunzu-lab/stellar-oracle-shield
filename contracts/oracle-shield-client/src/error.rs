@@ -16,8 +16,8 @@ pub enum Error {
     StaleInput = 704,
     /// conversion error - unlikely
     ConversionError = 705,
-    /// operator is not registered
-    UnauthorizedOperator = 707,
+    /// caller is not registered for this action
+    Unauthorized = 707,
     /// quorum not reached
     QuorumNotReached = 708,
     /// time-locked operation - too early

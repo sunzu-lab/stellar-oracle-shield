@@ -2,8 +2,10 @@ from .admin import Admin
 from .config import Config
 from .helpers import build_constructor_args, derive_contract_id
 from .indicator_engine import IndicatorEngine
+from .manager import Manager
 from .operator import Operator
 from .user import User
+from .warden import Warden
 
 from pathlib import Path
 import secrets
@@ -57,6 +59,12 @@ class Simulator:
 
         self.admin_account: Keypair | None = None
         self.admin: Admin | None = None
+
+        self.manager_account: Keypair | None = None
+        self.manager: Manager | None = None
+
+        self.warden_account: Keypair | None = None
+        self.warden: Warden | None = None
 
         self.additional_accounts: dict[str, Keypair] = {}
         self.operator: dict[str, Operator] = {}
@@ -120,12 +128,33 @@ class Simulator:
 
                 time.sleep(min(0.5, remaining))
 
-    def add_signer_to_admin(
+    def add_signers_to_admin(
         self,
         signers: list[Keypair],
         threshold: int = 2,
         confirmation_timeout: int = 30,
-    ) -> Keypair:
+    ):
+        self.add_signers_to_keypair(
+            self.get_admin_account(), signers, threshold, confirmation_timeout
+        )
+
+    def add_signers_to_manager(
+        self,
+        signers: list[Keypair],
+        threshold: int = 2,
+        confirmation_timeout: int = 30,
+    ):
+        self.add_signers_to_keypair(
+            self.get_manager_account(), signers, threshold, confirmation_timeout
+        )
+
+    def add_signers_to_keypair(
+        self,
+        keypair: Keypair,
+        signers: list[Keypair],
+        threshold: int = 2,
+        confirmation_timeout: int = 30,
+    ):
         """Configure a funded account as a multisig account."""
 
         from stellar_sdk import Keypair, Signer, TransactionBuilder
@@ -138,14 +167,12 @@ class Simulator:
         if not 1 <= threshold <= len(signers) + 1:
             raise ValueError("Invalid multisig threshold")
 
-        admin = self.get_admin_account()
-
-        public_keys = [admin.public_key] + [signer.public_key for signer in signers]
+        public_keys = [keypair.public_key] + [signer.public_key for signer in signers]
 
         if len(set(public_keys)) != len(public_keys):
             raise ValueError("Duplicate signer keys")
 
-        account = self.server.load_account(admin.public_key)
+        account = self.server.load_account(keypair.public_key)
 
         builder = TransactionBuilder(
             source_account=account,
@@ -169,7 +196,7 @@ class Simulator:
         )
 
         transaction = builder.set_timeout(60).build()
-        transaction.sign(admin)
+        transaction.sign(keypair)
 
         # Submit and verify acceptance.
         response = self.server.send_transaction(transaction)
@@ -186,7 +213,7 @@ class Simulator:
             result = self.server.get_transaction(response.hash)
 
             if result.status == GetTransactionStatus.SUCCESS:
-                return admin
+                return
 
             if result.status == GetTransactionStatus.FAILED:
                 raise RuntimeError(
@@ -197,14 +224,26 @@ class Simulator:
 
         raise TimeoutError(f"Multisig configuration not confirmed: {response.hash}")
 
-        return admin
-
     def get_admin_account(self) -> Keypair:
         """Return admin account instance."""
         if self.admin_account is None:
             self.admin_account = self.create_funded_account()
 
         return self.admin_account
+
+    def get_manager_account(self) -> Keypair:
+        """Return manager account instance."""
+        if self.manager_account is None:
+            self.manager_account = self.create_funded_account()
+
+        return self.manager_account
+
+    def get_warden_account(self) -> Keypair:
+        """Return warden account instance."""
+        if self.warden_account is None:
+            self.warden_account = self.create_funded_account()
+
+        return self.warden_account
 
     def get_account(self, name: str) -> Keypair:
         """Return named account instance. On the fly creation"""
@@ -252,6 +291,9 @@ class Simulator:
             submit_timeout=submit_timeout,
         )
 
+        manager = self.get_manager_account()
+        warden = self.get_warden_account()
+
         spec = ContractSpec.from_wasm(wasm)
         # deactivate timelock for simulation
         constructor_args = build_constructor_args(
@@ -262,6 +304,8 @@ class Simulator:
                     {
                         "timelock_delay_seconds": scval.to_uint64(0),
                         "execution_window_seconds": scval.to_uint64(3600),
+                        "manager": scval.to_address(manager.public_key),
+                        "warden": scval.to_address(warden.public_key),
                     }
                 ),
                 "governance_constraints": scval.to_struct(
@@ -507,6 +551,26 @@ class Simulator:
 
         return Admin(account, client)
 
+    def get_manager(self) -> Manager:
+        """Return manager instance"""
+        if self.manager is None:
+            account = self.get_manager_account()
+            client = self.get_contract_client()
+
+            self.manager = Manager(account, client)
+
+        return self.manager
+
+    def get_warden(self) -> Warden:
+        """Return warden instance"""
+        if self.warden is None:
+            account = self.get_warden_account()
+            client = self.get_contract_client()
+
+            self.warden = Warden(account, client)
+
+        return self.warden
+
     def get_operator(self, name: str, register: bool = True) -> Operator:
         """Return named operator. On the fly creation.
         `register` - if True and new operator, automatically authorize it"""
@@ -518,8 +582,8 @@ class Simulator:
             self.operator[name] = operator
 
             if register:
-                admin = self.get_admin()
-                admin.add_operator(operator)
+                manager = self.get_manager()
+                manager.add_operator(operator)
 
         return self.operator[name]
 

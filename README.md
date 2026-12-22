@@ -77,7 +77,7 @@ Agreement is based on **numeric distance in score points**. All fresh reports pa
 | `max_deviation` | `5` | Maximum absolute distance from the median in score points, inclusive. |
 | `quorum` | `0` | Minimum number of fresh reports within the deviation limit; an absolute count, not a percentage or automatic majority. |
 
-These defaults apply when constructor options are omitted and when the corresponding stored settings are absent after an upgrade. Administrators can change them with `schedule_diff_action` + `execute_schedule_action`.
+These defaults apply when constructor options are omitted and when the corresponding stored settings are absent after an upgrade. Managers can change them with `schedule_diff_action` + `execute_schedule_action`.
 
 A quorum of `0` (default) disables the agreement-count requirement, but at least one fresh report is still required.
 A quorum of `1` allows a single fresh operator report to produce a result.
@@ -112,19 +112,29 @@ Consumers should normally treat unavailable health information as a **fail-close
 
 The contract uses the following operational roles.
 
+### Manager
+
+The manager is configured when the contract is deployed. If left unset, the administrator acts as the manager.
+
+The manager can:
+
+* modify the contract parameters
+  * replace the allowed operator set, or update it;
+  * change the global maximum report age;
+  * configure score agreement;
+
+see contract `schedule_action` and `schedule_diff_action`.
+
 ### Administrator
 
 The administrator is configured when the contract is deployed.
 
 The administrator can:
 
-* modify the contract parameters
-  * replace the allowed operator set, or update it;
-  * change the global maximum report age;
-  * configure score agreement;
 * modify the governance parameters
   * change timelock delay
   * change execution window
+  * change the manager
   * change the warden
 * upgrade the contract WASM.
 * hand over its privileges
@@ -168,14 +178,21 @@ get_governance_params()      -> GovernanceParameters
 get_governance_constraints() -> GovernanceParametersConstraints
 ```
 
-Administrative functions are:
-
+Manager functions are:
 ```text
-schedule_action(action) -> Result<u32, Error>
-schedule_diff_action(diff_action) -> Result<u32, Error>
+schedule_action(action) -> Result<u32, Error>  for management actions
+schedule_diff_action(diff_action) -> Result<u32, Error>  for management actions
 execute_scheduled_action(id) -> Result<(), Error>
-cancel_scheduled_action(id) -> Result<(), Error>
-pause() // if warden is not set
+cancel_scheduled_action(caller, id) -> Result<(), Error>  for management actions
+```
+
+
+Administrative functions are:
+```text
+schedule_action(action) -> Result<u32, Error> for operational actions
+schedule_diff_action(diff_action) -> Result<u32, Error> for operational actions
+execute_scheduled_action(id) -> Result<(), Error>
+cancel_scheduled_action(caller, id) -> Result<(), Error> for any action
 ```
 
 Warden fonctions are:
@@ -213,6 +230,8 @@ and DiffAction, one of:
 * differential on GovernanceParameters:
   * SetTimeLockDelaySeconds
   * SetExecutionWindowSeconds
+  * SetManager
+  * RemoveManager
   * SetWarden
   * RemoveWarden
 
@@ -234,7 +253,7 @@ Typical worflow:
 ./invoke testnet alice execute_scheduled_action --id ${id}
 
 # Alternatively, cancel the pending action
-./invoke testnet alice cancel_scheduled_action --id ${id}
+./invoke testnet alice cancel_scheduled_action --caller alice --id ${id}
 ```
 
 ### Events
@@ -344,7 +363,7 @@ The helper also creates the local contract alias:
 stellar_oracle_shield
 ```
 
-> **Important:** the default deployment helper does not configure an operator. An administrator must set one before scores can be published.
+> **Important:** the default deployment helper does not configure operators, manager and warden. A manager must set at least one operator before scores can be published.
 
 Configure the operator:
 

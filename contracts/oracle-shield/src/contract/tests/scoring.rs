@@ -5,7 +5,7 @@ fn test_set_score() {
     let env = Env::default();
     env.mock_all_auths();
 
-    let (client, contract_id, operator_address, _) = build_contract_client_with_warden(&env);
+    let (client, contract_id, operator_address, _) = build_contract_client(&env);
     let base = usdc_circle_address(&env);
     let quote = xlm_address(&env);
 
@@ -50,7 +50,7 @@ fn test_set_score_unauthorized() {
     let quote = xlm_address(&env);
 
     let ret = client.try_set_score(&operator_address, &base, &quote, &12_u32);
-    assert_eq!(ret, Err(Ok(Error::UnauthorizedOperator)));
+    assert_eq!(ret, Err(Ok(Error::Unauthorized)));
 }
 
 #[test]
@@ -58,7 +58,7 @@ fn test_set_scores() {
     let env = Env::default();
     env.mock_all_auths();
 
-    let (client, contract_id, operator_address, _) = build_contract_client_with_warden(&env);
+    let (client, contract_id, operator_address, _) = build_contract_client(&env);
     let base = usdc_circle_address(&env);
     let quote1 = xlm_address(&env);
     let quote2 = Address::generate(&env);
@@ -103,7 +103,7 @@ fn test_set_scores_unauthorized() {
     let scores = vec![&env, (base, quote, 12_u32)];
 
     let ret = client.try_set_scores(&operator_address, &scores);
-    assert_eq!(ret, Err(Ok(Error::UnauthorizedOperator)));
+    assert_eq!(ret, Err(Ok(Error::Unauthorized)));
 }
 
 #[test]
