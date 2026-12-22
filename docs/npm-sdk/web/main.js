@@ -176,7 +176,7 @@ $("run").addEventListener("click", async () => {
         signAuthEntry: (xdr) =>
           k.signAuthEntry(xdr, { address: walletAddress, networkPassphrase: NETWORK.networkPassphrase }),
       });
-      const tx = await client.set_score_from({ ...walletAddress, pair, score });
+      const tx = await client.set_score({ operator: walletAddress, ...pair, score });
       const sent = await tx.signAndSend();
       const hash = sent?.sendTransactionResponse?.hash;
 

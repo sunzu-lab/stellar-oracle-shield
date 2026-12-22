@@ -6,12 +6,24 @@ Stellar Oracle Shield Client provides the sdk (Client) to call Stellar Oracle Sh
 ## Example
 
 ```
+#![no_std]
+
+use soroban_sdk::{Address, Env, contract, contractimpl, contractmeta, contracttype};
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+#[contracttype]
+enum DataKey {
+    OracleShieldContract,
+    Base,
+    Quote,
+}
+
 /// oracle shield client contract
 #[contract]
-pub struct ClientContract;
+pub struct Contract;
 
 #[contractimpl]
-impl ClientContract {
+impl Contract {
     /// initialize contract
     /// freeze monitored pair and stellar contract
     /// `oracle_shield_contract` - oracle shield contract address
@@ -26,7 +38,10 @@ impl ClientContract {
     }
 
     /// get health status of the monitored pair
-    pub fn get_status(env: Env) -> Result<Status, Error> {
+    /// see `stellar-oracle-shield-client::ContractClient::get_status` for possible errors
+    pub fn get_status(
+        env: Env,
+    ) -> Result<stellar_oracle_shield_client::Status, stellar_oracle_shield_client::Error> {
         let instance = env.storage().instance();
         let oracle_shield_contract = instance
             .get(&DataKey::OracleShieldContract)
@@ -34,7 +49,8 @@ impl ClientContract {
         let base = instance.get(&DataKey::Base).expect("base asset is unset");
         let quote = instance.get(&DataKey::Quote).expect("quote asset is unset");
 
-        let client = Client::new(&env, &oracle_shield_contract);
+        let client =
+            stellar_oracle_shield_client::ContractClient::new(&env, &oracle_shield_contract);
         match client.try_get_status(&base, &quote) {
             Ok(r) => match r {
                 Ok(contract_status) => Ok(contract_status),
